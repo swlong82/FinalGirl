@@ -391,6 +391,10 @@ export type Fx =
   | { t: 'revive'; who: 'heroine' | 'killer'; n: number }
   | { t: 'bloodlust'; level: number }
   | { t: 'unlock' }
+  // The killer's movement, in order, so the board can replay his turn step by step.
+  | { t: 'kstep'; at: NodeId; seen: boolean; jump?: boolean }
+  | { t: 'kstrike' } // he swings at her (a beat of silence first)
+  | { t: 'nearMiss'; text: string } // he passed her hiding place, or the blow missed entirely
   | { t: 'env'; text: string; src?: 'killer'; msg?: string }; // src: the killer's mechanic, not the location's rule; msg: a full sentence for the toast
 
 export interface LogEntry {

@@ -6,7 +6,7 @@
 //   motif      – original slow minor music-box arpeggio with tape delay
 //   stingers   – one-shots for game events
 
-type Mood = { horror: number; finale: boolean; killerNear: boolean };
+type Mood = { horror: number; finale: boolean; killerNear: boolean; dread?: boolean };
 
 class AudioEngine {
   ctx?: AudioContext;
@@ -166,6 +166,7 @@ class AudioEngine {
       if (!rest) {
         let note = MOTIF[this.motifStep % MOTIF.length];
         if (this.mood.finale) note -= 1; // a semitone flat: everything sours
+        else if (this.mood.dread) note += (Math.random() - 0.5) * 0.5; // the last Terror cards: the box drifts out of tune
         this.bell(this.nextNote, note, this.mood.finale ? 0.05 : 0.07);
       }
       this.motifStep++;
@@ -357,6 +358,29 @@ class AudioEngine {
   }
 
   // ── Stingers ──
+  /** One of his footsteps: a low, muffled thud, louder the closer he is (0..1). */
+  step(vol: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled) return;
+    const t = ctx.currentTime + 0.01;
+    this.thump(t, 0.12 + vol * 0.45);
+    this.noiseBurst(t, 0.09, 260 + vol * 200, 1.2, 0.02 + vol * 0.05);
+  }
+
+  /** Everything holds its breath for a moment: the music drops away and comes back. */
+  duck(seconds: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus) return;
+    const g = this.musicBus.gain;
+    const t = ctx.currentTime;
+    const v = g.value;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(v, t);
+    g.linearRampToValueAtTime(v * 0.15, t + 0.12);
+    g.setValueAtTime(v * 0.15, t + seconds);
+    g.linearRampToValueAtTime(v, t + seconds + 0.6);
+  }
+
   play(name: string) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled) return;

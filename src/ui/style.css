@@ -1674,3 +1674,27 @@ svg.edges .edge.shut .core { stroke: #ff3355 !important; stroke-dasharray: 2 5; 
   .mapkey-btn { top: 6px; bottom: auto; left: 6px; right: auto; padding: 3px 6px; font-size: 10px; }
   .board-hint { background: rgba(0, 0, 0, .45); }
 }
+
+/* ── v1.2 tension: watch him come, the board reacts ──────────────────────── */
+:root { --near: 0; --sat: 1; }
+/* The dark closes in as he nears, on top of the horror vignette. */
+#vignette { background: radial-gradient(ellipse at center, transparent calc(55% - var(--horror) * 22% - var(--near) * 14%), rgba(60, 0, 8, calc(.25 + var(--horror) * .5 + var(--near) * .15)) 100%); transition: background .8s; }
+/* Colour drains from the map as her health drops. */
+.board .bd { filter: saturate(var(--sat)); }
+.board.dark .bd { filter: brightness(.35) saturate(calc(.6 * var(--sat))); }
+/* Lights stutter where he is. */
+.node.kflick .disc { animation: kflick 2.6s steps(1) infinite; }
+.node.kflick:nth-child(2n) .disc { animation-delay: -1.1s; }
+.node.kflick:nth-child(3n) .disc { animation-delay: -.4s; }
+@keyframes kflick { 0%, 100% { filter: none; } 8% { filter: brightness(.45); } 10% { filter: none; } 46% { filter: brightness(.6); } 47% { filter: none; } 49% { filter: brightness(.35); } 51% { filter: none; } }
+/* The last Terror cards: the clock bleeds. */
+.terror-clock.dying { animation: dying 1.6s ease-in-out infinite; color: #ffb3bf; }
+@keyframes dying { 50% { box-shadow: 0 0 14px rgba(255, 30, 60, .55), inset 0 0 8px rgba(255, 30, 60, .35); } }
+/* His turn replays: a hush before he swings, a slow beat when he misses. */
+body.playing #app { cursor: progress; }
+body.hush #vignette { background: radial-gradient(ellipse at center, transparent 18%, rgba(20, 0, 4, .92) 100%); transition: background .25s; }
+body.hush .board .bd { filter: brightness(.55) saturate(.4); transition: filter .25s; }
+body.slowmo .board { filter: grayscale(.7) brightness(.75); transition: filter .3s; }
+.token.killer.blink { animation: kblink .5s steps(2) 1; }
+@keyframes kblink { 0% { opacity: 0; } 50% { opacity: .3; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .node.kflick .disc, .terror-clock.dying, .token.killer.blink { animation: none; } }

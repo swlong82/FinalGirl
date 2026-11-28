@@ -360,3 +360,33 @@ describe('Season 2 maps', () => {
     }
   });
 });
+
+describe('the replay of his turn', () => {
+  const c = C('june', 'holloway-drive-in', 'the-projectionist');
+  it('records each step in order, a strike before the blow, and a near-miss when he passes her hiding place', () => {
+    let s = setup(c, 'booth', 'junkyard');
+    s.killer.bloodlust = 4; // move 2: junkyard → lot B → booth
+    s.heroine.token = 3;
+    s = hisTurn(c, s, 'kv-logbook');
+    const kinds = s.fx.map((f) => f.t);
+    const steps = s.fx.filter((f) => f.t === 'kstep').map((f) => (f as { at: string }).at);
+    expect(steps.slice(0, 2)).toEqual(['lotB', 'booth']);
+    expect(kinds.indexOf('kstrike')).toBeGreaterThan(kinds.indexOf('kstep'));
+    expect(kinds.indexOf('wound')).toBeGreaterThan(kinds.indexOf('kstrike'));
+
+    // Hidden, and his search roll fails: a near-miss, no blow.
+    let t = setup(c, 'booth', 'booth');
+    t.heroine.hidden = true;
+    for (let seed = 0; seed < 50; seed++) {
+      const u = structuredClone(t);
+      u.rng = seed;
+      const v = hisTurn(c, u, 'kv-logbook');
+      if (v.fx.some((f) => f.t === 'nearMiss')) {
+        t = v;
+        break;
+      }
+    }
+    expect(t.fx.some((f) => f.t === 'nearMiss')).toBe(true);
+    expect(t.fx.some((f) => f.t === 'kstrike')).toBe(false);
+  });
+});

@@ -25,6 +25,7 @@ import {
   MAX_BUYUPS,
   DIFFICULTY,
   dispatch,
+  distances,
   escortCap,
   eventDef,
   followers,
@@ -71,7 +72,7 @@ import {
   totalHealth,
   upgradeState,
 } from './engine/rules';
-import type { Action, ActionCardDef, Content, Difficulty, Effect, GameState, HeldItem, TieBreak } from './engine/types';
+import type { Action, ActionCardDef, Content, Difficulty, Effect, Fx, GameState, HeldItem, NodeId, TieBreak } from './engine/types';
 import { startGrain, setGrainIntensity } from './ui/grain';
 import { fillPronouns } from './engine/pronoun';
 import { sym } from './ui/symbols';
@@ -860,6 +861,7 @@ const PHASES: [GameState['phase'], string, string][] = [
 ];
 
 function updateGame() {
+  if (playing) return; // the replay calls this when it ends
   const s = game!;
   const c = content!;
   const h = s.heroine;
@@ -867,6 +869,14 @@ function updateGame() {
   const killerHere = k.loc === h.loc;
   const killerNear = killerHere || neighbors(c, h.loc).includes(k.loc);
   setMood(h.horror, k.finale, killerNear);
+  // The board reacts: the dark closes in as he nears (where she believes he is), colour drains with her wounds.
+  const kAt = killerShownAt(c, s);
+  const dk = kAt === h.loc ? 0 : (distances(c, h.loc)[kAt] ?? 9);
+  const root = document.documentElement.style;
+  root.setProperty('--near', String(dk === 0 ? 1 : dk === 1 ? 0.8 : dk === 2 ? 0.45 : 0));
+  root.setProperty('--sat', (1 - 0.6 * (1 - Math.max(0, h.health) / Math.max(1, h.maxHealth))).toFixed(2));
+  const dread = !k.finale && s.terrorDeck.length > 0 && s.terrorDeck.length <= 3;
+  audio.setMood({ horror: h.horror, finale: k.finale, killerNear, dread });
   // Focus: what she can't use right now steps back.
   const simple = simpleView();
   document.body.classList.toggle('view-simple', simple);
@@ -889,7 +899,7 @@ function updateGame() {
   document.querySelector('.topbar')!.innerHTML = `
     <div class="title">LAST <span>LIGHT</span></div>
     ${ruleChip()}
-    <div class="clock terror-clock" title="Terror cards left. When they run out, the Finale begins.">${clock}<i class="dawn finale-mark ${k.finale ? 'on' : ''}" title="Finale"></i><span style="margin-left:8px">${k.finale ? `<b class="fin">FINALE</b>` : `${left} terror left`} · Turn ${s.round}</span></div>
+    <div class="clock terror-clock ${!k.finale && left > 0 && left <= 3 ? 'dying' : ''}" title="Terror cards left. When they run out, the Finale begins.">${clock}<i class="dawn finale-mark ${k.finale ? 'on' : ''}" title="Finale"></i><span style="margin-left:8px">${k.finale ? `<b class="fin">FINALE</b>` : `${left} terror left`} · Turn ${s.round}</span></div>
     <div class="tools">
       <button class="btn small" data-go="rules" title="Rules (R)">Rules</button>
       <button class="btn small" data-go="settings" title="Settings">${prefs.sound ? '♪' : '✕'} Sound</button>
@@ -1151,6 +1161,8 @@ function updateBoard() {
     el.classList.toggle('exit-shut', isExit(c, id) && !exitOpen(c, s, id));
     el.classList.toggle('trapped', !!s.traps?.includes(id));
     el.classList.toggle('posed', s.killer.posed === id);
+    // Lights stutter where he is and next to it (only where she can see him).
+    el.classList.toggle('kflick', kSeen && (id === kAt || neighbors(c, kAt).includes(id)) && id !== h.loc);
     el.querySelector('.badges')!.innerHTML = badges.join('');
     const mine = id === h.loc && hereN > 0;
     const tag = (on: boolean) => (mine ? (on ? ' fol' : ' stay') : '');
@@ -1366,7 +1378,7 @@ function updateOverlay() {
   const c = content!;
   const h = s.heroine;
   const root = document.getElementById('overlay-root')!;
-  if (overlayLocked) return;
+  if (overlayLocked || playing) return;
   if (cardQueue.length) {
     const r = cardQueue[0];
     let kind = '';
@@ -1717,7 +1729,7 @@ function updateOverlay() {
 
 // ── Dispatch + FX ───────────────────────────────────────────────────────────
 function act(a: Action) {
-  if (!game || !content || overlayLocked) return;
+  if (!game || !content || overlayLocked || playing) return;
   clearCoach();
   if (a.type === 'endAction' && game.heroine.nerve > 0 && !confirmEnd()) return;
   if (a.type === 'endAction') document.querySelector('.toast')?.remove();
@@ -1763,8 +1775,7 @@ function act(a: Action) {
     if (left && came > 0) showTip('leftbehind', `${left} survivor${left > 1 ? 's' : ''} stayed at ${esc(nodeName(content, prev.heroine.loc))}: you can lead only ${escortCap(content)} at a time. Come back for them.`);
   }
   persist();
-  runFx(game);
-  updateGame();
+  if (!runFx(game)) updateGame();
   if (a.type === 'resolveRoll' && prev.rolling) showRollResult(actionDef(content, prev.rolling.card), prev.rolling.dice.filter((v) => v >= 5).length + prev.rolling.converted.length);
   else if (game.lastRoll && game.lastRoll.id !== prev.lastRoll?.id && game.pending?.kind !== 'roll') {
     // A roll with nothing to decide resolves on the spot, with no tray: still say how it went.
@@ -2050,10 +2061,93 @@ function envMsg(c: Content, s: GameState, text: string): string {
   }
 }
 
-function runFx(s: GameState) {
+// ── Watch him come: his movement replays on the map, one step at a time ────
+let playing = false; // a replay is running: overlays, input and board updates wait
+let playFast = false; // a click (or reduced motion) skips to the end
+const PLAY_EVENTS = new Set<Fx['t']>(['kstep', 'kstrike', 'nearMiss']);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Play this batch of effects. Returns true when a replay took over (it updates the game when done). */
+function runFx(s: GameState): boolean {
+  if (screen === 'game' && s.fx.some((f) => PLAY_EVENTS.has(f.t))) {
+    void playback(s);
+    return true;
+  }
+  const st = { diceShown: false };
+  for (const f of s.fx) runOne(f, s, st);
+  return false;
+}
+
+/** His token walks node to node with footsteps; a hush before he swings; a slow beat on a near-miss. */
+async function playback(s: GameState) {
   const c = content!;
-  let diceShown = false;
-  for (const f of s.fx) {
+  playing = true;
+  playFast = reducedMotion.matches;
+  document.body.classList.add('playing');
+  // Whatever was open (the Shop, a card, a toast) is done with: clear the stage so his walk is seen,
+  // and light up his part of the phase bar.
+  document.getElementById('overlay-root')!.innerHTML = '';
+  document.querySelector('.toast')?.remove();
+  document.querySelectorAll('#phasebar .ph').forEach((el, i) => {
+    el.classList.toggle('on', i === 2);
+    el.classList.toggle('done', i < 2);
+  });
+  const tok = document.getElementById('tok-k');
+  const ring = document.getElementById('ring-k');
+  const wait = (ms: number) => (playFast ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms)));
+  const her = s.heroine.loc;
+  const place = (id: NodeId) => {
+    const n = c.location.nodes.find((x) => x.id === id);
+    if (!n || !tok || !ring) return;
+    const same = id === her;
+    tok.style.left = `${n.x / 10 + (same ? 3.4 : 0)}%`;
+    tok.style.top = `${n.y / 6.4 - 9}%`;
+    ring.style.left = `${n.x / 10}%`;
+    ring.style.top = `${n.y / 6.4}%`;
+  };
+  const st = { diceShown: false };
+  try {
+    for (const f of s.fx) {
+      if (f.t === 'kstep') {
+        const d = distances(c, her)[f.at] ?? 9;
+        if (f.seen) {
+          tok?.classList.remove('ghost');
+          tok?.classList.toggle('blink', !!f.jump);
+          place(f.at);
+          audio.step(d === 0 ? 1 : d === 1 ? 0.8 : d === 2 ? 0.5 : 0.3);
+          await wait(f.jump ? 520 : 430);
+          tok?.classList.remove('blink');
+        } else {
+          audio.step(0.15); // somewhere in the corn
+          await wait(260);
+        }
+      } else if (f.t === 'kstrike') {
+        document.body.classList.add('hush');
+        audio.duck(0.7);
+        await wait(650);
+        document.body.classList.remove('hush');
+      } else if (f.t === 'nearMiss') {
+        document.body.classList.add('slowmo');
+        audio.duck(1);
+        if (!playFast) banner(f.text);
+        await wait(1000);
+        document.body.classList.remove('slowmo');
+      } else runOne(f, s, st);
+    }
+  } finally {
+    playing = false;
+    document.body.classList.remove('playing', 'hush', 'slowmo');
+    tok?.classList.remove('blink');
+    if (game && screen === 'game') {
+      updateGame();
+      syncTeach(game);
+    }
+  }
+}
+
+function runOne(f: Fx, s: GameState, st: { diceShown: boolean }) {
+  const c = content!;
+  {
     switch (f.t) {
       case 'terror':
         cardQueue.push({ kind: 'terror', id: f.id });
@@ -2091,8 +2185,8 @@ function runFx(s: GameState) {
         showTally(f.parts, f.light);
         break;
       case 'dice':
-        if (!diceShown && s.lastRoll && s.pending?.kind !== 'roll') {
-          diceShown = true;
+        if (!st.diceShown && s.lastRoll && s.pending?.kind !== 'roll') {
+          st.diceShown = true;
           showDice(s);
         } else audio.play('dice');
         break;
@@ -2476,6 +2570,10 @@ function handleGameClick(t: HTMLElement): boolean {
 }
 
 app.addEventListener('click', (e) => {
+  if (playing) {
+    playFast = true; // skip the rest of his walk
+    return;
+  }
   if (performance.now() < clickGuardUntil) return;
   const t = e.target as HTMLElement;
   const goEl = t.closest<HTMLElement>('[data-go]');

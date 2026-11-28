@@ -1337,6 +1337,7 @@ function killerStep(c: Content, s: GameState, to: NodeId) {
   }
   s.killer.loc = to;
   updateSeen(c, s);
+  s.fx.push({ t: 'kstep', at: to, seen: killerSeen(c, s) });
   return true;
 }
 
@@ -1589,6 +1590,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         const out = neighbors(c, fire.id).filter((n) => !isExit(c, n)).sort()[0];
         if (out) {
           k.loc = out;
+          s.fx.push({ t: 'kstep', at: out, seen: killerSeen(c, s) });
           log(s, `${c.killer.name} backs out of the flames to ${nodeName(c, out)}.`, 'good');
         }
       }
@@ -1651,6 +1653,7 @@ function exec(c: Content, s: GameState, e: Effect) {
           const dest = haven(c, s, to) ? neighbors(c, to).filter((n) => !haven(c, s, n)).sort()[0] ?? k.loc : to;
           k.loc = dest;
           updateSeen(c, s);
+          s.fx.push({ t: 'kstep', at: dest, seen: killerSeen(c, s), jump: true });
           log(s, `${c.killer.name} is suddenly standing beside {his} mannequin at ${nodeName(c, dest)}.`, 'killer');
           if (dest === h.loc && !h.hidden) {
             s.fx.push({ t: 'killerAppears' });
@@ -1694,6 +1697,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         const before = s.attack.damage;
         s.attack.damage = Math.max(0, before - e.n);
         log(s, s.attack.damage === 0 ? 'She avoids the blow completely.' : `She softens the blow (${before} → ${s.attack.damage}).`, 'good');
+        if (s.attack.damage === 0 && before > 0) s.fx.push({ t: 'nearMiss', text: 'Missed' });
       }
       break;
     // ── killer
@@ -1730,6 +1734,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       if (haven(c, s, to)) to = neighbors(c, to).filter((n) => !haven(c, s, n) && !isExit(c, n)).sort()[0] ?? k.loc;
       k.loc = to;
       updateSeen(c, s);
+      s.fx.push({ t: 'kstep', at: to, seen: killerSeen(c, s), jump: true });
       log(s, killerSeen(c, s) ? `${c.killer.name} vanishes… and is now at ${nodeName(c, to)}.` : `${c.killer.name} vanishes into the corn.`, 'killer');
       if (k.loc === h.loc) s.fx.push({ t: 'killerAppears' });
       break;
@@ -1808,12 +1813,14 @@ function exec(c: Content, s: GameState, e: Effect) {
         const r = rollD6(s);
         if (r < need) {
           log(s, `${c.killer.name} stands inches away… and passes her by. (Searched: ${r}, needed ${need}+.)`, 'good');
+          s.fx.push({ t: 'nearMiss', text: '{He} passes you by' });
           break;
         }
         h.hidden = false;
         log(s, `${c.killer.name} tears the room apart… and finds her. (Searched: ${r}.)`, 'killer');
       }
       const dmg = killerAttack(c, s);
+      s.fx.push({ t: 'kstrike' });
       s.attack = { damage: dmg };
       log(s, `${c.killer.name} attacks her (${dmg} damage).`, 'killer');
       if (canReact(c, s)) s.pending = { kind: 'reaction' };
