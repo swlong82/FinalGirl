@@ -396,7 +396,7 @@ const STILLS = {
     'pm-dustdevil': 'a dust devil sweeping across a motel parking lot at night, blotting out the neon',
     'pm-novacancy': 'a pink neon motel sign with the word NO flickering on beside VACANCY, desert night',
     'pm-fireworks': 'fireworks blooming red white and blue over a desert mesa seen from a motel lot, people cheering',
-    'pm-cola': 'a cold glass soda bottle on a motel front counter beside a neon-lit window, warm lamplight, cozy',
+    'pm-cola': 'a frosty metal ice bucket on a motel nightstand beside a lamp, warm light, still life',
     'pm-trooper': 'a 1970s police car rolling past a pink neon motel sign on a desert road at night, hopeful',
     'pm-heat': 'silent heat lightning on the desert horizon behind a roadside motel',
     'pm-coyotes': 'coyotes watching from a dry desert wash at night, eyes glinting',
