@@ -14,6 +14,9 @@ import { advise } from '../engine/coach';
 import { abilityUnlocked, actionDef, check, gimmick, isExit, killerSeen, npcAt, ruleAction } from '../engine/rules';
 import type { Content, GameState } from '../engine/types';
 
+/** Touchscreen (tests run without a window). */
+const touchScreen = () => typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
 /** Parts of the screen kept dim until a step introduces them. */
 type Area = 'killer' | 'log' | 'clock' | 'phases' | 'rule';
 const AREAS: Area[] = ['killer', 'log', 'clock', 'phases', 'rule'];
@@ -268,7 +271,8 @@ export const LESSONS: TutStep[] = [
     text: 'One <b>Terror</b> card flips every turn. When all 10 are gone, the <b>Finale</b>: {he} hunts only you.',
     target: '.terror-clock',
     // Mid-turn, not on top of the Terror card that just flipped.
-    trigger: (s) => calm(s) && s.terrorDiscard.length > 0 && s.discard.length > 0,
+    // Not on the first flip: once the deck is past half, when the clock starts to matter.
+    trigger: (s) => calm(s) && s.terrorDeck.length <= 5 && s.discard.length > 0,
   },
   {
     id: 'horror',
@@ -430,7 +434,9 @@ export class Tutorial {
     }
     if (step.teaches) this.opts.taught?.(step.teaches);
     const isDo = !!step.done;
-    const text = typeof step.text === 'function' ? (s ? step.text(s) : '') : step.text;
+    const raw = typeof step.text === 'function' ? (s ? step.text(s) : '') : step.text;
+    // On a touchscreen nobody clicks or hovers: say tap.
+    const text = touchScreen() ? raw.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap').replace(/\bhover\b/g, 'tap') : raw;
     const ch = step.chapter ? CHAPTERS.indexOf(step.chapter) : -1;
     const chapters = ch < 0 ? '' : `<div class="tut-chap">${CHAPTERS.map((c, n) => `<i class="${n < ch ? 'done' : n === ch ? 'on' : ''}" title="${c}"></i>`).join('')}<span>${step.chapter}</span></div>`;
     const last = this.i === this.steps.length - 1;

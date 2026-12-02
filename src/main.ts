@@ -1673,7 +1673,7 @@ function drawOverlay() {
       : h.nerve <= 0
         ? 'Out of nerve. You can still take the free cards, or press Done.'
         : s.round <= 2
-          ? `Cards you played came back here, not to your hand. Unspent nerve is lost.`
+          ? `Cards you played came back here, not to your hand.`
           : '';
     // The classic first-game trap: ending Planning with no way to move.
     const canMove = h.hand.some((x) => actionDef(c, x.id).tags.includes('move'));
@@ -1735,7 +1735,10 @@ function drawOverlay() {
       if (s.saved > ts.saved) chips.push(`<span class="chip-s good">${s.saved - ts.saved} got out</span>`);
       // One plain line: what that turn meant for her, and where he is now.
       const parts: string[] = [];
-      if (dead > 0) parts.push(`{He} killed ${dead > 1 ? `${dead} survivors` : 'a survivor'}.`);
+      if (dead > 0) {
+        const where = [...new Set(s.log.slice(killerLogStart).flatMap((l) => / kills .+ at (.+)\.$/.exec(l.text)?.[1] ?? []))];
+        parts.push(`{He} killed ${dead > 1 ? `${dead} survivors` : 'a survivor'}${where.length ? ` at ${esc(where.join(' and '))}` : ''}.`);
+      }
       if (hurt > 0) parts.push(`{He} hurt you: −${hurt} health.`);
       if (s.killer.finale && !ts.finale) parts.push('The Finale begins: {he} hunts only you now.');
       if (!parts.length) parts.push('You’re safe this turn.');
@@ -1761,7 +1764,7 @@ function drawOverlay() {
       ${chips.length ? `<div class="kt-sum">${chips.join('')}</div>` : ''}
       ${terrorHtml}
       ${n ? `<details class="kt-more"><summary>Everything that happened (${n})</summary><ul class="kt-log">${lines}</ul></details>` : ''}
-      <div class="row-btns"><button class="btn" data-go="hideUpkeep" title="Move items between your hands and backpack before the next turn">Rearrange items</button><button class="btn primary" data-act="endUpkeep">Next turn <small class="kh">(space)</small></button></div>
+      <div class="row-btns">${h.items.length + h.pack.length > 1 ? '<button class="btn" data-go="hideUpkeep" title="Move items between your hands and backpack before the next turn">Rearrange items</button>' : ''}<button class="btn primary" data-act="endUpkeep">Next turn <small class="kh">(space)</small></button></div>
     </div></div>`;
     return;
   }
@@ -1855,9 +1858,11 @@ function act(a: Action) {
   const gained = [...game.heroine.items, ...game.heroine.pack].filter((x) => !had.has(x.uid));
   if (gained.length) {
     selItem = gained[gained.length - 1].uid;
-    // On a phone the inventory is folded away: open it on the new find.
-    if (phoneLayout.matches && !tutorial.active) itemsOpen = true; // the tutorial says what she found; keep the hand in view
-    setTimeout(revealItemDetail, 50);
+    // On a phone the inventory stays folded: a found line says what it was, and the
+    // backpack button glows, so the find never piles onto the board mid-turn.
+    if (phoneLayout.matches) {
+      if (!foundNote && !tutorial.active) foundNote = gained.map((x) => itemDef(content!, x.id).name).join(', ');
+    } else setTimeout(revealItemDetail, 50);
   }
   else if (selItem !== null && ![...game.heroine.items, ...game.heroine.pack].some((x) => x.uid === selItem)) selItem = null;
   swapFor = null;
@@ -2204,6 +2209,9 @@ async function playback(s: GameState) {
   playing = true;
   playFast = reducedMotion.matches;
   document.body.classList.add('playing');
+  // The bar still shows the Shop's buttons until the replay ends: say whose turn it is instead.
+  const endcol = document.querySelector('#bottombar .endcol');
+  if (endcol) endcol.innerHTML = `<button class="endturn" disabled>{His} turn…</button>`;
   // Whatever was open (the Shop, a card, a toast) is done with: clear the stage so his walk is seen,
   // and light up his part of the phase bar.
   document.getElementById('overlay-root')!.innerHTML = '';
@@ -2378,7 +2386,7 @@ function showDice(s: GameState) {
   el.className = 'dicetray';
   el.innerHTML = `<h5>${esc(r.label)} · 5–6 hit · 3–4 almost${r.rerolled ? ' · rerolled' : ''}</h5>${r.parts ? `<div class="why">${esc(diceWhy(r.parts))}</div>` : ''}
     <div class="dice">${r.dice.map((d, i) => `<div class="die ${d >= 5 || r.converted.includes(i) ? 'hit' : d >= 3 ? 'part' : 'miss'}" style="animation-delay:${i * 0.08}s">${pip(d)}</div>`).join('')}</div>
-    <div class="res">${r.successes} success${r.successes === 1 ? '' : 'es'}${r.parts ? ` <span class="row-hit b-${r.successes >= 2 ? 'great' : r.successes === 1 ? 'good' : 'fail'}">→ ${r.successes >= 2 ? 'best row (2+)' : r.successes === 1 ? 'middle row (1)' : 'fail row (✗)'}</span>` : ''}${outcome ? `<div class="res-what b-${outcome.band}">${outcome.html}</div>` : ''}<small>click to continue</small></div>`;
+    <div class="res">${r.successes} success${r.successes === 1 ? '' : 'es'}${r.parts ? ` <span class="row-hit b-${r.successes >= 2 ? 'great' : r.successes === 1 ? 'good' : 'fail'}">→ ${r.successes >= 2 ? 'best row (2+)' : r.successes === 1 ? 'middle row (1)' : 'fail row (✗)'}</span>` : ''}${outcome ? `<div class="res-what b-${outcome.band}">${outcome.html}</div>` : ''}<small>${touchOnly.matches ? 'tap' : 'click'} to continue</small></div>`;
   // A transparent catcher under the tray swallows clicks, so a click meant to
   // dismiss it never lands on the map or a card behind it.
   const catcher = document.createElement('div');
