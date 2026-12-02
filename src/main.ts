@@ -671,10 +671,13 @@ function startNewGame() {
   const seed = (Math.random() * 2 ** 31) | 0;
   game = newGame(content, seed, difficulty, prefs.tiebreak);
   resetUi();
-  for (const id of game.events) cardQueue.push({ kind: 'event', id });
   screen = 'game';
   persist();
   render();
+  // Tonight's opening Event: one line, not a full-screen card (the threat card lists it under In play).
+  const c0 = content;
+  const evs = game.events.map((id) => `<b>Tonight: ${esc(eventDef(c0, id).name)}</b> · ${esc(eventSummary(c0, id))}`).join('<br>');
+  if (evs) setTimeout(() => screen === 'game' && toast(evs, 5500), 500);
 }
 
 function startTutorial() {
@@ -781,7 +784,7 @@ function buildBoard() {
     <div class="ring danger-ring" id="ring-k"></div>
     ${loc.nodes
       .map(
-        (n) => `<button class="node ${n.exit ? 'exit' : ''} ${n.id === loc.lair ? 'lair' : ''}" data-node="${n.id}" style="left:${n.x / 10}%;top:${n.y / 6.4}%" title="${esc(n.name)} — ${esc(n.flavor)}">
+        (n) => `<button class="node ${n.exit ? 'exit' : ''} ${n.id === loc.lair ? 'lair' : ''} ${n.x < 140 ? 'edge-l' : n.x > 860 ? 'edge-r' : ''}" data-node="${n.id}" style="left:${n.x / 10}%;top:${n.y / 6.4}%" title="${esc(n.name)} — ${esc(n.flavor)}">
         <div class="disc">${icon(n.icon)}<div class="badges"></div></div>
         <div class="label">${esc(n.name)}</div>
         <div class="vics"></div>
@@ -2491,6 +2494,9 @@ function toast(html: string, ms = 5000) {
   t.className = 'toast';
   t.innerHTML = `<span>${html}</span><button class="btn small">OK</button>`;
   t.querySelector('button')!.addEventListener('click', () => t.remove());
+  // Sit just above the goal strip (or, where it's hidden, the bottom bar): never on top of either.
+  const dock = screen === 'game' && !document.querySelector('.shop-ov') ? [document.getElementById('goal-strip'), document.getElementById('bottombar')].find((el) => el && el.getClientRects().length && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden') : undefined;
+  if (dock) t.style.bottom = `${Math.max(8, window.innerHeight - dock.getBoundingClientRect().top + 8)}px`;
   document.body.appendChild(t);
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {

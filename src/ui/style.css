@@ -1800,3 +1800,14 @@ body.playing #tut { visibility: hidden; } /* a lesson about the Shop never hangs
 .killerturn { overflow-y: auto; }
 .killerturn > * { flex-shrink: 0; }
 .kt-more ul.kt-log { overflow-y: auto; }
+/* ── v1.3 polish ─────────────────────────────────────────────────────────── */
+/* Names at the map's edges read inward instead of running off it. */
+.node.edge-l .label { align-self: flex-start; }
+.node.edge-r .label { align-self: flex-end; }
+/* Tips sit in the quiet lower-left corner, off the killer panel and the map's middle. */
+@media (min-width: 701px) {
+  body:not(:has(.shop-ov)) .tip-note { top: auto; right: auto; bottom: 214px; left: 16px; width: min(300px, 26vw); }
+  /* The overflow pill rides the hand's top edge instead of covering a card's text. */
+  .hand-more { position: static; flex: none; align-self: center; transform: none; margin: 0 4px; padding: 6px 9px; font-size: 11px; }
+  .hand-more.l { order: -1; }
+}
