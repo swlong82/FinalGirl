@@ -1808,7 +1808,7 @@ function drawOverlay() {
 function act(a: Action) {
   if (!game || !content || overlayLocked || playing) return;
   clearCoach();
-  if (a.type === 'endAction') document.querySelector('.toast')?.remove();
+  if (a.type === 'endAction') document.querySelectorAll('.toast, .roll-result').forEach((x) => x.remove());
   if (a.type === 'endPlanning' && performance.now() - shopOpenedAt < 800) return; // a held-down or doubled E
   if (a.type === 'endPlanning') {
     killerLogStart = game.log.length;

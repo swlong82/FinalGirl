@@ -27,7 +27,7 @@ export const starliteGalleria: LocationPack = {
   },
   lore: [
     'The Starlite Galleria opened in 1974: two levels, a fountain under a skylight, forty-one stores and a department store at each end. By 1986 only one of those department stores was left, Brandt & Co., famous across three counties for its Christmas windows.',
-    'For thirty-one years the same man dressed those windows. Every December crowds lined up in the snow to see what Mr. Pruett had made: a skating pond, a toy workshop, a family at a Christmas table so real you expected them to blink.',
+    'For thirty-one years the same man dressed those windows. Every December crowds lined up in the snow to see what Mr. Abernathy had made: a skating pond, a toy workshop, a family at a Christmas table so real you expected them to blink.',
     'Last January the chain that bought Brandt’s let him go. This year’s windows were done by a display company from Columbus, and they were dressed overnight, a week early, by someone nobody saw.',
     'Tonight is Christmas Eve. The mall closes at ten. The security shutters come down store by store, and in the window of Brandt & Co. there is a brand-new display, and the family at the table is blinking.',
   ],
