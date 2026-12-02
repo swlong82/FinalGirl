@@ -1791,3 +1791,12 @@ body.slowmo .board { filter: grayscale(.7) brightness(.75); transition: filter .
   .gb-d { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; line-height: 1.25; }
 }
 body.playing #tut { visibility: hidden; } /* a lesson about the Shop never hangs over his turn */
+/* A kill, seen where it happens during his replay. */
+.kill-mark { position: absolute; z-index: 14; transform: translate(-50%, -110%); font: 400 30px/1 var(--display); color: #ff3355; text-shadow: 0 0 12px rgba(255, 51, 85, .9), 0 2px 4px #000; pointer-events: none; animation: killMark 1.6s ease-out forwards; }
+@keyframes killMark { 0% { opacity: 0; transform: translate(-50%, -60%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -110%) scale(1.15); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -150%) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .kill-mark { animation: none; opacity: 1; } }
+.kt-terror.solo { grid-template-columns: 1fr; }
+/* Opening the details scrolls the summary; the headline and chips never get squeezed out. */
+.killerturn { overflow-y: auto; }
+.killerturn > * { flex-shrink: 0; }
+.kt-more ul.kt-log { overflow-y: auto; }

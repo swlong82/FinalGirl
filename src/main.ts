@@ -487,8 +487,8 @@ function backdrop() {
 
 const LEGACY_SAVE_KEY = 'lastlight.save.v1';
 type SavedKeys = [string, [number, number][]];
-function savedGame(): { ids: [string, string, string]; state: GameState; legacy?: boolean; queue?: Reveal[]; keys?: SavedKeys } | null {
-  const saved = load<{ ids: [string, string, string]; state: GameState; queue?: Reveal[]; keys?: SavedKeys } | null>(SAVE_KEY, null);
+function savedGame(): { ids: [string, string, string]; state: GameState; legacy?: boolean; queue?: Reveal[]; keys?: SavedKeys; ts?: typeof turnStart } | null {
+  const saved = load<{ ids: [string, string, string]; state: GameState; queue?: Reveal[]; keys?: SavedKeys; ts?: typeof turnStart } | null>(SAVE_KEY, null);
   if (saved && saved.state?.version === 2 && !saved.state.outcome) return saved;
   // A night saved under the v0.9 rules: convert it.
   const old = load<{ ids: [string, string, string]; state: unknown } | null>(LEGACY_SAVE_KEY, null);
@@ -702,7 +702,7 @@ function persist() {
     } catch {
       /* ignore */
     }
-  } else store(SAVE_KEY, { ids: [pick.location, pick.killer, heroineId], state: game, queue: cardQueue, keys: [handKeysTurn, [...handKeys]] });
+  } else store(SAVE_KEY, { ids: [pick.location, pick.killer, heroineId], state: game, queue: cardQueue, keys: [handKeysTurn, [...handKeys]], ts: turnStart });
   if (game.outcome && !recorded) {
     recorded = true;
     const stats = load<GameRecord[]>(STATS_KEY, []);
@@ -726,6 +726,7 @@ function continueGame() {
   handKeys.clear();
   handKeysTurn = saved.keys?.[0] ?? '';
   for (const [uid, k] of saved.keys?.[1] ?? []) handKeys.set(uid, k);
+  turnStart = saved.ts ?? null; // so the turn summary still has its headline after a reload
   // The end-of-turn summary starts at the last Killer phase, not at the top of the night.
   const lastTurn = game.log.map((x) => x.text).lastIndexOf(`${content.killer.name}'s turn.`);
   killerLogStart = lastTurn >= 0 ? lastTurn : game.log.length;
@@ -1023,7 +1024,7 @@ function renderHeroinePanel(c: Content, s: GameState) {
   const handTiles = h.items.map((it) => itemTile(c, s, it, 'hand', itemDef(c, it.id).hands === 2)).join('') + Array(Math.max(0, handSlots(c) - used)).fill('<div class="tile empty">Empty hand</div>').join('');
   const bag = h.pack.map((it) => itemTile(c, s, it, 'pack')).join('') || '<div class="bag-empty">Nothing stored yet.</div>';
   const abilityBox = `<div class="ability ${unlocked ? 'on' : ''}" title="${esc(c.heroine.ability.text)}"><div class="ab-h"><span class="ab-n">★ ${esc(c.heroine.ability.name)}</span>${unlocked ? `<button class="btn small ${abilityChk.ok ? 'primary' : ''}" data-act="useAbility" ${abilityChk.ok ? '' : `disabled title="${esc(abilityChk.why ?? '')}"`}>Use</button>` : `<span class="ab-l">unlocks at ${slots.length} rescues</span>`}</div>${unlocked ? `<p class="prose small">${esc(c.heroine.ability.text)}</p>` : ''}</div>`;
-  const invSecs = `${sec('Hands', `${used}/${handSlots(c)}${rearrangeOk ? ' · <b class="ok">rearrange now</b>' : ''}`, `<div class="hands">${handTiles}</div>`, 'inv')}
+  const invSecs = `${sec('Hands', `${used}/${handSlots(c)}${rearrangeOk && h.items.length + h.pack.length > 0 ? ' · <b class="ok">rearrange now</b>' : ''}`, `<div class="hands">${handTiles}</div>`, 'inv')}
     ${sec(`${glyph('pack')} Backpack`, `${h.pack.length} item${h.pack.length === 1 ? '' : 's'}`, `<div class="bag">${bag}</div>${itemDetail(c, s, rearrangeOk)}`, 'inv')}`;
   // Phone: the same ability and inventory in a sheet, so they're one tap from the hand.
   const sheet = document.getElementById('items-sheet');
@@ -1384,7 +1385,8 @@ function updateBottom() {
   } else if (s.phase === 'planning') {
     const warn = shopWarning();
     main = `<button class="endturn shop-btn" data-go="openPlan">Shop <small class="et-s">${h.nerve}${sym('nerve')}<span class="kh"> · B</span></small></button><button class="endturn ${warn ? 'warn' : ''}" data-act="endPlanning">Done <small class="et-s">${warn ? `⚠ ${esc(warn)}` : '{his} turn'}<span class="kh"> · E</span></small></button>`;
-  } else if (s.phase === 'upkeep')
+  } else if (s.phase === 'upkeep' && upkeepHidden !== s.round) main = `<button class="endturn" disabled>Turn end</button>`;
+  else if (s.phase === 'upkeep')
     main = `<button class="endturn" data-act="endUpkeep" ${check(c, s, { type: 'endUpkeep' }).ok ? '' : 'disabled'}>Next turn <small class="et-s kh">E</small></button>`;
   else main = `<button class="endturn" disabled>{His} turn…</button>`;
   const bar = document.getElementById('bottombar')!;
@@ -1430,7 +1432,7 @@ function itemCard(c: Content, id: string, extra = '') {
 function nextReveal(): Reveal | undefined {
   const s = game;
   const merge = !!s && s.phase === 'upkeep' && !s.pending;
-  return cardQueue.find((r) => !(merge && r.kind === 'terror'));
+  return cardQueue.find((r) => !(merge && r.kind !== 'finale'));
 }
 
 function updateOverlay() {
@@ -1703,7 +1705,7 @@ function drawOverlay() {
   if (s.phase === 'upkeep' && upkeepHidden !== s.round) {
     // His whole turn on one screen: a plain headline, what changed, the Terror card he flipped,
     // and the blow-by-blow folded underneath for whoever wants it.
-    const terrors = cardQueue.filter((r): r is { kind: 'terror'; id: string } => r.kind === 'terror');
+    const terrors = cardQueue.filter((r) => r.kind !== 'finale');
     const counts = new Map<string, { n: number; tone?: string }>();
     for (const l of s.log.slice(killerLogStart)) {
       if (/^.+'s turn\.$/.test(l.text) || (terrors.length && /^TERROR/.test(l.text))) continue;
@@ -1751,10 +1753,18 @@ function drawOverlay() {
           : `{He}’s at ${esc(nodeName(c, kAt))}, ${far} step${far > 1 ? 's' : ''} away.`;
       headline = `${parts.join(' ')} <span class="kt-where ${far <= 1 ? 'bad' : ''}">${where}</span>`;
     }
+    // The cards his turn flipped, read here instead of one pop-up each.
     const terrorHtml = terrors
       .map((r) => {
-        const td = terrorDef(c, r.id);
-        return `<div class="kt-terror ${td.tone === 'calm' ? 'calm' : 'killer'}">${eventStill(td, 'terror') ? `<div class="kt-still">${eventStill(td, 'terror')}</div>` : ''}<div class="kt-tx"><span class="kind">Terror · ${s.terrorDeck.length} left</span><b>${esc(td.name)}</b><p>${esc(td.text)}</p><span class="fxline">${esc(describeEffects(td.effects))}</span></div></div>`;
+        if (r.kind === 'terror') {
+          const td = terrorDef(c, r.id);
+          return `<div class="kt-terror ${td.tone === 'calm' ? 'calm' : 'killer'}"><div class="kt-still">${eventStill(td, 'terror')}</div><div class="kt-tx"><span class="kind">Terror · ${s.terrorDeck.length} left</span><b>${esc(td.name)}</b><p>${esc(td.text)}</p><span class="fxline">${esc(describeEffects(td.effects))}</span></div></div>`;
+        }
+        if (r.kind === 'event') {
+          const ev = eventDef(c, r.id);
+          return `<div class="kt-terror ${ev.tone === 'calm' ? 'calm' : 'killer'}"><div class="kt-still">${eventStill(ev, 'event')}</div><div class="kt-tx"><span class="kind">Event · stays in play</span><b>${esc(ev.name)}</b><p>${esc(ev.text)}</p><span class="fxline">${esc(eventSummary(c, r.id))}</span></div></div>`;
+        }
+        return `<div class="kt-terror killer solo"><div class="kt-tx"><span class="kind">{His} power is revealed</span><b>${esc(c.killer.power.name)}</b><p>${esc(c.killer.power.text)}</p></div></div>`;
       })
       .join('');
     const n = [...counts].length;
@@ -1764,7 +1774,7 @@ function drawOverlay() {
       ${chips.length ? `<div class="kt-sum">${chips.join('')}</div>` : ''}
       ${terrorHtml}
       ${n ? `<details class="kt-more"><summary>Everything that happened (${n})</summary><ul class="kt-log">${lines}</ul></details>` : ''}
-      <div class="row-btns">${h.items.length + h.pack.length > 1 ? '<button class="btn" data-go="hideUpkeep" title="Move items between your hands and backpack before the next turn">Rearrange items</button>' : ''}<button class="btn primary" data-act="endUpkeep">Next turn <small class="kh">(space)</small></button></div>
+      <div class="row-btns">${h.items.length + h.pack.length > 0 ? '<button class="btn" data-go="hideUpkeep" title="Move items between your hands and backpack before the next turn">Rearrange items</button>' : ''}<button class="btn primary" data-act="endUpkeep">Next turn <small class="kh">(space)</small></button></div>
     </div></div>`;
     return;
   }
@@ -1842,7 +1852,7 @@ function act(a: Action) {
   }
   game = next;
   // The Terror card was read in the turn summary.
-  if (a.type === 'endUpkeep') for (let i = cardQueue.length - 1; i >= 0; i--) if (cardQueue[i].kind === 'terror') cardQueue.splice(i, 1);
+  if (a.type === 'endUpkeep') for (let i = cardQueue.length - 1; i >= 0; i--) if (cardQueue[i].kind !== 'finale') cardQueue.splice(i, 1);
   if (a.type !== 'convert') {
     convertDie = null;
     convertPick = [];
@@ -1862,7 +1872,7 @@ function act(a: Action) {
     // backpack button glows, so the find never piles onto the board mid-turn.
     if (phoneLayout.matches) {
       if (!foundNote && !tutorial.active) foundNote = gained.map((x) => itemDef(content!, x.id).name).join(', ');
-    } else setTimeout(revealItemDetail, 50);
+    } // desktop: the detail shows in the panel without scrolling her name and rescues away
   }
   else if (selItem !== null && ![...game.heroine.items, ...game.heroine.pack].some((x) => x.uid === selItem)) selItem = null;
   swapFor = null;
@@ -1877,7 +1887,7 @@ function act(a: Action) {
     const came = followPlan(content, prev, prev.heroine.loc, game.heroine.loc).count;
     if (left && came > 0) showTip('leftbehind', `${left} survivor${left > 1 ? 's' : ''} stayed at ${esc(nodeName(content, prev.heroine.loc))}: you can lead only ${escortCap(content)} at a time. Come back for them.`);
   }
-  if (!runFx(game)) updateGame();
+  if (!runFx(game, a.type === 'endPlanning')) updateGame();
   persist(); // after the effects, so cards they flipped are saved with the night
   if (a.type === 'resolveRoll' && prev.rolling) showRollResult(actionDef(content, prev.rolling.card), prev.rolling.dice.filter((v) => v >= 5).length + prev.rolling.converted.length);
   else if (game.lastRoll && game.lastRoll.id !== prev.lastRoll?.id && game.pending?.kind !== 'roll' && !document.querySelector('.dice-catch')) {
@@ -2193,14 +2203,30 @@ const PLAY_EVENTS = new Set<Fx['t']>(['kstep', 'kstrike', 'nearMiss']);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Play this batch of effects. Returns true when a replay took over (it updates the game when done). */
-function runFx(s: GameState): boolean {
-  if (screen === 'game' && s.fx.some((f) => PLAY_EVENTS.has(f.t))) {
+function runFx(s: GameState, hisTurn = false): boolean {
+  // His turn always plays out on the board (a breath, his moves, the kills, a hold), even when he
+  // doesn't walk: the summary never lands before what it sums up.
+  if (screen === 'game' && (hisTurn || s.fx.some((f) => PLAY_EVENTS.has(f.t) || f.t === 'victimSlain'))) {
     void playback(s);
     return true;
   }
   const st = { diceShown: false };
   for (const f of s.fx) runOne(f, s, st);
   return false;
+}
+
+/** A brief mark where someone died, so a kill is seen on the board, not just read. */
+function killMark(at: NodeId) {
+  const n = content?.location.nodes.find((x) => x.id === at);
+  const board = document.getElementById('board');
+  if (!n || !board) return;
+  const m = document.createElement('div');
+  m.className = 'kill-mark';
+  m.textContent = '✝';
+  m.style.left = `${n.x / 10}%`;
+  m.style.top = `${n.y / 6.4}%`;
+  board.appendChild(m);
+  setTimeout(() => m.remove(), 1600);
 }
 
 /** His token walks node to node with footsteps; a hush before he swings; a slow beat on a near-miss. */
@@ -2255,6 +2281,13 @@ async function playback(s: GameState) {
         audio.duck(0.7);
         await wait(650);
         document.body.classList.remove('hush');
+      } else if (f.t === 'victimSlain') {
+        runOne(f, s, st);
+        killMark(f.at);
+        await wait(750);
+      } else if (f.t === 'power') {
+        runOne(f, s, st);
+        await wait(500);
       } else if (f.t === 'nearMiss') {
         document.body.classList.add('slowmo');
         audio.duck(1);
@@ -2498,14 +2531,13 @@ function tipNote(html: string, ms = 10000, tries = 8) {
 function contextualTips() {
   const s = game!;
   const c = content!;
-  if (s.pending?.kind === 'roll') showTip('partial', 'A <b>3 or 4</b> is <b>almost</b> a hit. When the better result matters, spend 2 cards to make one count (once per roll).');
-  else if (s.phase !== 'action') return;
+  // A roll is the Dice lesson's, and bloodlust is in his turn summary: tips cover the rest.
+  if (s.pending || s.phase !== 'action') return;
   // The bigger moments (his attack, the Shop, survivors, the fight) are lessons; tips cover the small print.
-  else if ((s.victims[s.heroine.loc] ?? 0) > escortCap(c) && !isExit(c, s.heroine.loc)) showTip('escortcap', `Only ${escortCap(c)} survivors can follow you at once, and never into {his} location. Come back for the rest.`);
+  if ((s.victims[s.heroine.loc] ?? 0) > escortCap(c) && !isExit(c, s.heroine.loc)) showTip('escortcap', `Only ${escortCap(c)} survivors can follow you at once, and never into {his} location. Come back for the rest.`);
   else if (s.killer.loc === s.heroine.loc && s.victims[s.heroine.loc]) showTip('killer', 'When {he} attacks here, <b>survivors die first</b>. Get them away from {him}.');
   else if (s.minions.some((x) => x.loc === s.heroine.loc)) showTip('minions', `${esc(c.killer.minions?.plural ?? 'Minions')} are here. Attack cards can hit them (damage is split between them). If {he} is here too, you choose: {him} or them.`);
-  else if (s.specials.length) showTip('named', 'A <b>named survivor</b> is on the board. They follow the normal rules with one exception (hover them on the map), and pay an extra reward when rescued.');
-  else if (s.killer.bloodlust >= 2) showTip('bloodlust', 'Every death feeds {his} <b>bloodlust</b>, which sets how far {he} moves and how hard {he} hits.');
+  else if (s.specials.length) showTip('named', `A <b>named survivor</b> is on the board. They follow the normal rules with one exception (${touchOnly.matches ? 'tap' : 'hover'} them on the map), and pay an extra reward when rescued.`);
 }
 
 function setMood(horror: number, finale: boolean, near: boolean) {
