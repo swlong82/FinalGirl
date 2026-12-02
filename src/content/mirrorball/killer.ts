@@ -4,7 +4,7 @@ import type { KillerPack } from '../../engine/types';
 export const mirrorball: KillerPack = {
   id: 'the-mirrorball',
   name: 'The Mirrorball',
-  epithet: 'Lonnie Vale, the King of the Rink',
+  epithet: 'Lonnie Boudreaux, the King of the Rink',
   art: 'mirrorball',
   health: 9,
   horror: 2,
@@ -35,7 +35,7 @@ export const mirrorball: KillerPack = {
     upkeep: [{ op: 'if', cond: { c: 'killerAdjacent' }, then: [{ op: 'horror', n: 1 }] }],
   },
   lore: [
-    'Lonnie Vale grew up two blocks from the seawall and skated every day the Rollerdrome was open. In 1977, at seventeen, he won the Gulf Coast Roller Disco Championship and they put a silver crown on his head.',
+    'Lonnie Boudreaux grew up two blocks from the seawall and skated every day the Rollerdrome was open. In 1977, at seventeen, he won the Gulf Coast Roller Disco Championship and they put a silver crown on his head.',
     'He wears a helmet covered in mirror tiles, with no eyeholes anyone can find, a silver satin jacket split down the back, and white skates with toe stops filed to points. When he moves, light comes off him in a thousand pieces.',
     'He doesn’t look at you. He looks at himself in your eyes, and he likes it best when you are afraid.',
   ],

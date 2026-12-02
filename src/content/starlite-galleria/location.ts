@@ -27,7 +27,7 @@ export const starliteGalleria: LocationPack = {
   },
   lore: [
     'The Starlite Galleria opened in 1974: two levels, a fountain under a skylight, forty-one stores and a department store at each end. By 1986 only one of those department stores was left, Brandt & Co., famous across three counties for its Christmas windows.',
-    'For thirty-one years the same man dressed those windows. Every December crowds lined up in the snow to see what Mr. Ambrose had made: a skating pond, a toy workshop, a family at a Christmas table so real you expected them to blink.',
+    'For thirty-one years the same man dressed those windows. Every December crowds lined up in the snow to see what Mr. Pruett had made: a skating pond, a toy workshop, a family at a Christmas table so real you expected them to blink.',
     'Last January the chain that bought Brandt’s let him go. This year’s windows were done by a display company from Columbus, and they were dressed overnight, a week early, by someone nobody saw.',
     'Tonight is Christmas Eve. The mall closes at ten. The security shutters come down store by store, and in the window of Brandt & Co. there is a brand-new display, and the family at the table is blinking.',
   ],
@@ -38,7 +38,7 @@ export const starliteGalleria: LocationPack = {
     { id: 'fountain', name: 'Fountain Court', x: 360, y: 280, icon: 'fountain', panic: [null, 'food', 'food', 'arcade', 'arcade', 'santa'], flavor: 'Pennies glinting in the water under the skylight. The fountain is still running.' },
     { id: 'escalator', name: 'Escalators', x: 480, y: 128, icon: 'escalator', panic: [null, null, 'fountain', 'fountain', 'fountain', 'dept'], flavor: 'Both of them still running. Up, and down, and nobody on them.' },
     { id: 'toys', name: 'Toy Kingdom', x: 500, y: 470, icon: 'bear', panic: [null, 'food', 'food', 'security', 'security', 'santa'], flavor: 'A wall of teddy bears, a train set circling, and a talking doll that won’t stop talking.' },
-    { id: 'dept', name: 'Brandt & Co.', x: 620, y: 200, icon: 'mannequin', search: true, panic: [null, 'santa', 'santa', 'escalator', 'escalator', 'storeroom'], flavor: 'Racks of coats, a perfume counter, and mannequins in every aisle. More of them than this morning.' },
+    { id: 'dept', name: 'Brandt’s', x: 620, y: 200, icon: 'mannequin', search: true, panic: [null, 'santa', 'santa', 'escalator', 'escalator', 'storeroom'], flavor: 'Racks of coats, a perfume counter, and mannequins in every aisle. More of them than this morning.' },
     { id: 'santa', name: 'Santa’s Village', x: 664, y: 360, icon: 'gift', panic: [null, 'toys', 'toys', 'fountain', 'service', 'dept'], flavor: 'A golden throne, a candy-cane fence, and a line of footprints in the fake snow.' },
     { id: 'security', name: 'Security Office', x: 692, y: 556, icon: 'monitor', search: true, panic: [null, 'dock', 'dock', 'dock', 'toys', 'service'], flavor: 'A wall of black-and-white monitors. On one of them, someone is standing very still.', tags: ['switch'] },
     { id: 'service', name: 'Service Corridor', x: 842, y: 452, icon: 'pipe', panic: [null, 'dock', 'dock', 'dock', 'security', 'santa'], flavor: 'Concrete block, pipes, and a long run of doors with no names on them.' },

@@ -15,7 +15,7 @@ export const rollerdrome: LocationPack = {
   },
   lore: [
     'Rollerdrome Skateland opened on Galveston’s Seawall Boulevard in 1958 and has been rebuilt twice after hurricanes. In 1977 it went disco: a mirror ball the size of a tractor tire, a light rig over the rink, and a DJ booth where the organ used to be.',
-    'That summer a skater named Lonnie Vale won the Gulf Coast Roller Disco Championship on that floor. He was crowned King of the Rink, and he was supposed to defend his title the next year.',
+    'That summer a skater named Lonnie Boudreaux won the Gulf Coast Roller Disco Championship on that floor. He was crowned King of the Rink, and he was supposed to defend his title the next year.',
     'He never got the chance. On the night of the final, the mirror ball came down. Some kids had loosened the rig as a prank, they said. It was supposed to fall during someone else’s skate.',
     'Tonight is the all-night skate before the Rollerdrome is torn down for condos. The floor is packed. The ball has been rehung. And up on the catwalk, someone in a suit of mirrors is lacing up his skates.',
   ],

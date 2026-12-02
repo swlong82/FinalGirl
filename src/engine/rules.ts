@@ -123,9 +123,11 @@ function tieOrder(c: Content, s: GameState, opts: NodeId[], kind: 'target' | 'pa
 }
 
 function logTieBreak(s: GameState, what: string) {
-  const label = TIEBREAK[s.tiebreak].label.toLowerCase();
-  if (s.tiebreak === 'comedic') log(s, `Tie-break (${label}): ${pick(s, GAGS)} Then ${what}.`, 'info');
-  else log(s, `Tie-break (${label}): ${what}.`, 'info');
+  // Plain words: players never need the setting's name to follow what happened.
+  const cap = what.charAt(0).toUpperCase() + what.slice(1);
+  if (s.tiebreak === 'comedic') log(s, `${pick(s, GAGS)} Then ${what}.`, 'info');
+  else if (s.tiebreak === 'random') log(s, `A coin flip: ${what}.`, 'info');
+  else log(s, `Too close to call. ${cap}.`, 'info');
 }
 
 // ── Lookups ─────────────────────────────────────────────────────────────────
@@ -408,9 +410,9 @@ export function newGame(c: Content, seed: number, difficulty: Difficulty = 'stan
   const dealt = shuffle(s, [...pool.slice(0, Math.max(0, searchNodes.length * PILE_SIZE - lore.length)), ...lore]);
   s.spare = pool.slice(Math.max(0, searchNodes.length * PILE_SIZE - lore.length));
   searchNodes.forEach((n, i) => (s.piles[n] = { cards: dealt.filter((_, j) => j % searchNodes.length === i), up: true }));
+  log(s, `The feature begins. ${c.heroine.name} is at ${nodeName(c, s.heroine.loc)}. ${c.killer.name} waits at ${nodeName(c, s.killer.loc)}.`, 'info');
   for (const at of setup.npcs) placeVictims(c, s, at, SETUP_SURVIVORS);
   ruleSetup(c, s);
-  log(s, `The feature begins. ${c.heroine.name} is at ${nodeName(c, s.heroine.loc)}. ${c.killer.name} waits at ${nodeName(c, s.killer.loc)}.`, 'info');
   // Reveal one ongoing Event.
   s.eventDeck = shuffle(s, expand(c.location.events));
   revealEvent(c, s);

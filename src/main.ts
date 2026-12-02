@@ -58,7 +58,6 @@ import {
   npcAt,
   specialDef,
   specialsAt,
-  MAX_HORROR,
   neighbors,
   newGame,
   nodeName,
@@ -91,8 +90,12 @@ let lessonGap = 0; // no new lesson before this time (one at a time, with a brea
 let lessonHeld: GameState | null = null; // ...nor until the game moves on from this state
 let tipPhase = ''; // a tip belongs to the phase it was shown in
 let lessonDo = false; // the open lesson closes when the player does the thing
+let lessonRetry = 0;
+let openLesson = ''; // marked seen when it closes, so a reload mid-lesson shows it again
 const lessons = new Tutorial(
   (finished) => {
+    if (openLesson) markLesson(openLesson);
+    openLesson = '';
     // Never two in a row without the player doing something in between: a lesson the player
     // closed by acting already has that; after "Got it" or Hide, wait for their next move.
     const acted = finished && lessonDo;
@@ -140,7 +143,7 @@ let content: Content | null = null;
 let game: GameState | null = null;
 let killerLogStart = 0;
 /** Her and his numbers when the Killer phase began, for the end-of-turn summary. */
-let turnStart: { health: number; slain: number; saved: number; bloodlust: number; killerHealth: number; finale: boolean; minions: number } | null = null;
+let turnStart: { health: number; slain: number; saved: number; bloodlust: number; killerHealth: number; finale: boolean; minions: number; horror: number; move: number; attack: number } | null = null;
 let lastQuote = '';
 let overlayLocked = false; // during the dice animation
 let boardBuilt = false;
@@ -179,7 +182,8 @@ const seenTips = new Set<string>(load(TIPS_KEY, [] as string[]));
 // Players with a few nights behind them already know what the lessons teach.
 // Veterans skip the basics, but every map's rule and every killer's mechanic is still taught once.
 const seenLessons = new Set<string>(load<string[] | null>(LESSONS_KEY, null) ?? (load<unknown[]>(STATS_KEY, []).length >= 3 ? LESSONS.filter((l) => !l.mechanic).map((l) => l.id!) : []));
-let logOpen = false; // Simple view folds the log away until asked for
+let logOpen = false; // the log is a one-line ticker until asked for
+let kMoreOpen: boolean | null = null; // the killer's rules: folded in Simple view unless opened
 function simpleView() {
   return (prefs.view ?? (load<unknown[]>(STATS_KEY, []).length < 5 ? 'simple' : 'full')) === 'simple';
 }
@@ -196,7 +200,12 @@ function syncTeach(s: GameState) {
   if (!prefs.tips || screen !== 'game' || s.outcome || performance.now() < lessonGap || s === lessonHeld) return;
   const next = LESSONS.find((l) => !seenLessons.has(l.id!) && l.trigger!(s));
   if (!next) return;
-  markLesson(next.id!);
+  if (document.querySelector('.toast')) {
+    // Let the toast finish first; then check again (the moment may have passed).
+    if (!lessonRetry) lessonRetry = window.setTimeout(() => ((lessonRetry = 0), game && screen === 'game' && syncTeach(game)), 1200);
+    return;
+  }
+  openLesson = next.id!;
   lessonDo = !!next.done;
   document.querySelector('.tip-note')?.remove(); // one voice at a time
   lessons.start([next], s);
@@ -477,8 +486,8 @@ function backdrop() {
 }
 
 const LEGACY_SAVE_KEY = 'lastlight.save.v1';
-function savedGame(): { ids: [string, string, string]; state: GameState; legacy?: boolean } | null {
-  const saved = load<{ ids: [string, string, string]; state: GameState } | null>(SAVE_KEY, null);
+function savedGame(): { ids: [string, string, string]; state: GameState; legacy?: boolean; queue?: Reveal[] } | null {
+  const saved = load<{ ids: [string, string, string]; state: GameState; queue?: Reveal[] } | null>(SAVE_KEY, null);
   if (saved && saved.state?.version === 2 && !saved.state.outcome) return saved;
   // A night saved under the v0.9 rules: convert it.
   const old = load<{ ids: [string, string, string]; state: unknown } | null>(LEGACY_SAVE_KEY, null);
@@ -500,7 +509,7 @@ function renderTitle() {
     <div class="tagline">a solo slasher survival game</div>
     <div class="menu">
       ${saved ? `<button class="btn primary" data-go="continue">Continue: Turn ${saved.state.round}${saved.legacy ? ' (converted from v0.9)' : ''}</button>` : ''}
-      ${!load(TUT_KEY, false) ? '<button class="btn primary tut-cta" data-go="tutorial">First Night: Guided Tutorial</button>' : ''}
+      ${!load(TUT_KEY, false) ? `<button class="btn ${saved ? '' : 'primary'} tut-cta" data-go="tutorial">First Night: Guided Tutorial</button>` : ''}
       <button class="btn ${saved || !load(TUT_KEY, false) ? '' : 'primary'}" data-go="feature">New Night</button>
       ${load(TUT_KEY, false) ? '<button class="btn" data-go="tutorial">Replay Tutorial</button>' : ''}
       <button class="btn" data-go="rules">How to Play</button>
@@ -692,7 +701,7 @@ function persist() {
     } catch {
       /* ignore */
     }
-  } else store(SAVE_KEY, { ids: [pick.location, pick.killer, heroineId], state: game });
+  } else store(SAVE_KEY, { ids: [pick.location, pick.killer, heroineId], state: game, queue: cardQueue });
   if (game.outcome && !recorded) {
     recorded = true;
     const stats = load<GameRecord[]>(STATS_KEY, []);
@@ -711,6 +720,7 @@ function continueGame() {
   game = upgradeState(saved.state);
   game.fx = [];
   resetUi();
+  cardQueue.push(...(saved.queue ?? [])); // cards flipped but not yet read come back
   // The end-of-turn summary starts at the last Killer phase, not at the top of the night.
   const lastTurn = game.log.map((x) => x.text).lastIndexOf(`${content.killer.name}'s turn.`);
   killerLogStart = lastTurn >= 0 ? lastTurn : game.log.length;
@@ -734,7 +744,7 @@ function renderGame() {
       <header class="topbar"></header>
       <aside class="side left ${sideOpen.left ? '' : 'collapsed'}"><button class="side-toggle" data-go="toggleSide" data-side="left" id="sum-h"></button><div class="panel" id="heroine-panel"></div></aside>
       <main class="stage"><div class="phasebar" id="phasebar"></div><div class="board" id="board"></div><div class="goal-strip" id="goal-strip"></div></main>
-      <aside class="side right ${sideOpen.right ? '' : 'collapsed'}"><button class="side-toggle" data-go="toggleSide" data-side="right" id="sum-k"></button><div class="panel" id="killer-panel"></div><div class="panel log-panel"><h4 data-go="toggleLog">What happened</h4><div class="log" id="log"></div></div></aside>
+      <aside class="side right ${sideOpen.right ? '' : 'collapsed'}"><button class="side-toggle" data-go="toggleSide" data-side="right" id="sum-k"></button><div class="panel" id="killer-panel"></div><div class="panel log-panel"><h4 data-go="toggleLog" role="button" tabindex="0" aria-controls="log">What happened</h4><div class="log-tick" id="log-tick" data-go="toggleLog"></div><div class="log" id="log"></div></div></aside>
       <footer class="bottombar" id="bottombar"></footer>
       <section class="items-sheet pane" id="items-sheet" hidden aria-label="Items and ability"></section>
     </div><div id="overlay-root"></div>`;
@@ -849,7 +859,7 @@ function ruleChip(): string {
     (r.kind === 'campfire' && (s.env.fuel ?? 0) <= 1) ||
     (r.kind === 'bus' && !!s.env.bus) ||
     (r.kind === 'corn' && !killerSeen(c, s));
-  return `<button class="rulechip ${hot ? 'hot' : ''}" data-go="rules" title="${esc(r.text)}"><b>${esc(r.name)}</b> · ${esc(state)}</button>`;
+  return `<button class="rulechip ${hot ? 'hot' : ''}" data-go="mapkey" title="${esc(r.text)}"><b>${esc(r.name)}</b> · ${esc(state)}</button>`;
 }
 
 const PHASES: [GameState['phase'], string, string][] = [
@@ -882,7 +892,8 @@ function updateGame() {
   document.body.classList.toggle('view-simple', simple);
   document.body.classList.toggle('focus-act', s.phase === 'action' && !s.pending && !s.outcome);
   document.body.classList.toggle('focus-move', s.pending?.kind === 'move');
-  document.querySelector('.log-panel')?.classList.toggle('folded', simple && !logOpen);
+  document.querySelector('.log-panel')?.classList.toggle('folded', !logOpen);
+  document.querySelector('.log-panel h4')?.setAttribute('aria-expanded', String(logOpen));
   if (tipPhase && tipPhase !== s.phase) document.querySelector('.tip-note')?.remove();
   tipPhase = s.phase;
 
@@ -901,6 +912,7 @@ function updateGame() {
     ${ruleChip()}
     <div class="clock terror-clock ${!k.finale && left > 0 && left <= 3 ? 'dying' : ''}" title="Terror cards left. When they run out, the Finale begins.">${clock}<i class="dawn finale-mark ${k.finale ? 'on' : ''}" title="Finale"></i><span style="margin-left:8px">${k.finale ? `<b class="fin">FINALE</b>` : `${left} terror left`} · Turn ${s.round}</span></div>
     <div class="tools">
+      ${viewSwitch()}
       <button class="btn small" data-go="rules" title="Rules (R)">Rules</button>
       <button class="btn small" data-go="settings" title="Settings">${prefs.sound ? '♪' : '✕'} Sound</button>
       <button class="btn small" data-go="quit">Menu</button>
@@ -916,6 +928,12 @@ function updateGame() {
     .map((l) => `<div class="${l.tone ?? ''}"><span class="r">T${l.round}</span>${esc(l.text)}</div>`)
     .join('');
   logEl.scrollTop = logEl.scrollHeight;
+  const last = s.log[s.log.length - 1];
+  const tick = document.getElementById('log-tick');
+  if (tick) {
+    tick.className = `log-tick ${last?.tone ?? ''}`;
+    tick.innerHTML = last ? `<span class="r">T${last.round}</span>${esc(last.text)}` : '';
+  }
 
   updateBoard();
   updateBottom();
@@ -929,8 +947,6 @@ function updateGame() {
 // (label left, meta right) above its content; nothing floats.
 const sec = (title: string, meta: string, body: string, cls = '') =>
   `<section class="sec ${cls}"><div class="sec-h"><span class="sec-t">${title}</span>${meta ? `<span class="sec-m">${meta}</span>` : ''}</div>${body}</section>`;
-const vital = (label: string, num: string, sub: string, cls = '', title = '') =>
-  `<div class="vital ${cls}" ${title ? `title="${esc(title)}"` : ''}><span class="v-l">${label}</span><span class="v-n">${num}</span><span class="v-s">${sub}</span></div>`;
 
 function itemFacts(c: Content, it: HeldItem): string[] {
   const d = itemDef(c, it.id);
@@ -989,11 +1005,7 @@ function itemDetail(c: Content, s: GameState, rearrangeOk: boolean): string {
 
 function renderHeroinePanel(c: Content, s: GameState) {
   const h = s.heroine;
-  const base = DIFFICULTY[s.difficulty].nerve;
-  const track = DIFFICULTY[s.difficulty].track;
   const total = totalHealth(s);
-  // Horror climbs left to right; the row under it is what that costs you in dice.
-  const htrack = track.map((d, i) => `<i class="${i < h.horror ? 'past' : ''} ${i === h.horror ? 'cur' : ''}" title="Horror ${i}: you roll ${d} dice"><b>${i}</b><b>${d}</b></i>`).join('');
   const slots = c.heroine.rescue.slots;
   const rtrack = slots
     .map((sl, i) => `<span class="rt ${i < h.rescued ? 'done' : i === h.rescued ? 'next' : ''}" title="Rescue ${i + 1}: ${esc(sl.text)}">${i < h.rescued ? '✓' : i + 1}</span>`)
@@ -1022,25 +1034,17 @@ function renderHeroinePanel(c: Content, s: GameState) {
   document.getElementById('heroine-panel')!.innerHTML = `<div class="pane">
     <header class="p-id">${heroinePortrait(c.heroine, { grim: h.horror / 6, hurt: 1 - total / (h.maxHealth + 1) })}
       <div><div class="p-name">${esc(c.heroine.name)}</div><div class="p-role">${esc(c.heroine.title)}</div></div></header>
-    <div class="vitals">
-      ${vital(sym('health', { big: true }), `${h.health}<small>/${h.maxHealth}</small>`, h.token === null ? 'no 2nd chance' : `+<span class="tok">?</span> 2nd chance`, `hp ${h.health <= 2 ? 'bad' : ''}`, h.token === null ? 'Second-chance token used: the next time she runs out of health, she dies.' : 'Health, plus a hidden second-chance token (the final-health token). When her health runs out the token is revealed: a number gets her back up with that much health, a blank means death.')}
-      ${vital(sym('horror', { big: true }), `${h.horror}<small>/${MAX_HORROR}</small>`, `${sym('dice')} ${horrorDice(s)} a roll`, h.horror >= 4 ? 'bad' : '', 'The higher your horror, the fewer dice you roll. Past 6, it feeds {his} bloodlust (at most once a turn).')}
-      ${vital(sym('nerve', { big: true }), String(h.nerve), h.nerve < 0 ? 'in debt' : `${base} each turn`, h.nerve < 0 ? 'bad' : 'gold', `Nerve pays for cards. Each turn starts at ${base}, plus bonuses from rescues, being perfectly calm (horror 0) and some events. Discard a card for +1. Below zero ends your Action phase.`)}
-    </div>
-    <div class="htrack" title="Horror track: as horror rises, you roll fewer dice"><span class="ht-k"><b>${sym('horror')}</b><b>${sym('dice')}</b></span>${htrack}</div>
     ${sec('Rescues', `${h.rescued} saved${h.resolve ? ` · +${h.resolve} attack die` : ''}`, `<div class="rtrack" title="Fill every slot to unlock ${esc(c.heroine.ability.name)}">${rtrack}<i class="rt-link"></i><span class="rt ab ${unlocked ? 'done' : ''}" title="${esc(c.heroine.ability.name)}: ${esc(c.heroine.ability.text)}">★</span></div><p class="prose small next-rescue">${nextTxt}</p>
       ${abilityBox}`, 'rescue')}
     ${invSecs}
     ${sec('Passive', esc(c.heroine.passive.name), `<p class="prose small">${esc(c.heroine.passive.text)}</p>`, 'passive')}
-    ${viewSwitch()}
   </div>`;
 }
 
-/** Bottom of each side panel: switch between the simple and the full screen. */
+/** Top bar: switch between the simple and the full screen. */
 function viewSwitch(): string {
-  return simpleView()
-    ? `<button class="view-sw" data-go="toggleView" title="Show every detail: horror table, bloodlust, events, the log">Show all details ▾</button>`
-    : `<button class="view-sw" data-go="toggleView" title="Show only what matters right now">Simple view ▴</button>`;
+  const simple = simpleView();
+  return `<button class="btn small view-tg" data-go="toggleView" aria-pressed="${!simple}" title="${simple ? 'Show every detail: map names, the horror table, bloodlust, events' : 'Show only what matters right now'}">${simple ? 'More detail' : 'Less detail'}</button>`;
 }
 
 function renderKillerPanel(c: Content, s: GameState) {
@@ -1079,6 +1083,12 @@ function renderKillerPanel(c: Content, s: GameState) {
   const sumK = document.getElementById('sum-k');
   if (sumK)
     sumK.innerHTML = `<b>${esc(c.killer.name.replace(/^The /, ''))}</b><span>${sym('health')}${k.health}/${k.maxHealth}${k.token !== null ? '+?' : ''}</span><span>move ${killerMoveValue(c, s)} · atk ${killerAttack(c, s)}</span><span>next: ${esc(nextTxt)}</span><i>${sideOpen.right ? 'hide' : 'details'}</i>`;
+  // The threat card: where {he} is, who {he} goes for next, how hard {he} hits. The rest folds away.
+  const kAt = killerShownAt(c, s);
+  const far = kAt === h.loc ? 0 : distances(c, h.loc)[kAt] ?? 9;
+  const whereTxt = !kSeen ? `{He}’s out of sight · last seen at ${s.env.seen ? esc(nodeName(c, s.env.seen)) : '?'}` : far === 0 ? '{He}’s here with you' : `{He}’s at ${esc(nodeName(c, kAt))}, ${far} step${far > 1 ? 's' : ''} from you`;
+  const more = kMoreOpen ?? !simpleView();
+  const evChips = s.events.map((id) => `<i title="${esc(eventSummary(c, id))}">${esc(eventDef(c, id).name)}</i>`).join('');
   document.getElementById('killer-panel')!.innerHTML = `<div class="pane dark">
     <header class="p-id">${killerPortrait({ finale: k.finale, art: c.killer.art })}
       <div><div class="p-name">${esc(c.killer.name)}</div><div class="p-role">${esc(c.killer.epithet)}</div></div></header>
@@ -1087,21 +1097,24 @@ function renderKillerPanel(c: Content, s: GameState) {
       <div class="bh-bar" style="--n:${k.maxHealth}"><i style="width:${(k.health / Math.max(1, k.maxHealth)) * 100}%"></i>${k.power === 'active' ? `<b style="width:${Math.min(100, (k.powerHealth / Math.max(1, k.maxHealth)) * 100)}%"></b>` : ''}</div>
       ${k.health === 0 && k.token !== null ? '<div class="bh-note">Down at 0: the next hit reveals {his} second-chance token. Blank = dead; a number = {he} gets up.</div>' : ''}
     </div>
-    <div class="vitals two">
-      ${vital('Move', String(killerMoveValue(c, s)), k.stunned ? 'stunned' : g?.kind === 'stalk' ? 'as far as you walk' : 'per turn', k.stunned ? 'good' : '')}
-      ${vital('Attack', String(killerAttack(c, s)), 'damage per attack', '')}
+    <div class="threat ${k.finale ? 'fin' : ''}">
+      <div class="th-next ${nextTxt === 'you' ? 'you' : ''}" title="${esc(beh.text)}"><span class="th-l">${k.finale ? 'Finale · ' : ''}Next {he} goes for</span><b>${esc(nextTxt)}</b><span class="th-w ${far <= 1 && kSeen ? 'bad' : ''}">${whereTxt}</span></div>
+      <div class="th-stats"><span title="How far {he} moves each turn${g?.kind === 'stalk' ? ': as far as you walk' : ''}">move <b>${killerMoveValue(c, s)}</b></span><span title="Damage per attack">attack <b>${killerAttack(c, s)}</b></span><span title="Bloodlust: every kill feeds it">bloodlust <b>${k.bloodlust}</b></span>${k.stunned ? '<span class="good">stunned</span>' : ''}</div>
+      ${g ? `<div class="th-gim gimmick ${g.kind}" title="${esc(g.text)}">${glyph(GIMMICK_GLYPH[g.kind] ?? 'eye')}<b>${esc(g.name)}</b><span>${gState}</span></div>` : ''}
+      ${evChips ? `<div class="th-ev"><span>In play</span>${evChips}</div>` : ''}
     </div>
-    ${sec(k.finale ? `Finale: ${esc(c.killer.finale.name)}` : '{His} turn', `next: <b>${esc(nextTxt)}</b>`, `<p class="prose small">${esc(beh.text)}</p>`, `next ${k.finale ? 'fin' : ''}`)}
+    <details class="k-more" ${more ? 'open' : ''}><summary>How {he} works</summary>
+    ${sec(k.finale ? `Finale: ${esc(c.killer.finale.name)}` : '{His} turn', '', `<p class="prose small">${esc(beh.text)}</p>`, `next ${k.finale ? 'fin' : ''}`)}
     ${gimmickSec}
     ${sec(`Bloodlust ${k.bloodlust}`, esc(cur.name ?? ''), `<p class="prose small bl-why">Every kill feeds it: {he} moves farther and hits harder.</p><div class="btrack"><span class="bt-k"><b>move</b><b>attack</b></span>${btrack}</div>`, 'bloodlust')}
     ${sec(k.power === 'hidden' ? 'Power' : esc(c.killer.power.name), k.power === 'active' ? `${k.powerHealth} temp hp` : k.power === 'spent' ? 'spent' : 'hidden', power, `power ${k.power}`)}
     ${minions}
     ${named}
-    ${sec('Ongoing events', '', `<ul class="list">${s.events.map((id) => `<li><b>${esc(eventDef(c, id).name)}</b><br><span>${esc(eventSummary(c, id))}</span></li>`).join('') || '<li>None.</li>'}</ul>`, s.events.length ? 'events' : 'events empty')}
+    ${s.events.length ? sec('Ongoing events', '', `<ul class="list">${s.events.map((id) => `<li><b>${esc(eventDef(c, id).name)}</b><br><span>${esc(eventSummary(c, id))}</span></li>`).join('')}</ul>`, 'events') : ''}
     ${sec('Weakness', `lore ${loreBonus(c, s)}/${c.killer.items.length}`, `<p class="prose small">${esc(c.killer.weakness.text)}</p>`, 'weakness')}
     ${lastQuote ? `<p class="quote">${esc(lastQuote)}</p>` : ''}
+    </details>
     <div class="tally"><span><b class="good">${s.saved}</b> saved</span><span><b class="bad">${s.slain}</b> slain</span><span><b>${s.victimPool}</b> out there</span></div>
-    ${viewSwitch()}
   </div>`;
 }
 
@@ -1154,7 +1167,7 @@ function updateBoard() {
     if (rk === 'corn' && hasTag(c, id, 'lookout')) badges.push(`<span class="badge env" title="Look out over the maze from here (free, once a turn)">${glyph('eye')}</span>`);
     if (s.traps?.includes(id)) badges.push(`<span class="badge trap" title="A steel trap: step in and lose 1 health, and your move ends">${glyph('trap')}</span>`);
     if (s.killer.posed === id) badges.push(`<span class="badge posed" title="{His} mannequin: {he} strikes here next turn. A barricade keeps {him} out.">${glyph('mannequin')}next</span>`);
-    if (id === c.location.lair && s.captives?.length) badges.push(`<span class="badge captive" title="${s.captives.length} held here. The next dies ${Math.min(...s.captives.map((x) => x.timer)) <= 1 ? 'at the end of this turn' : `in ${Math.min(...s.captives.map((x) => x.timer))} turns`}. Reach this place to free them.">${glyph('lock')}${s.captives.length}·${Math.min(...s.captives.map((x) => x.timer))}</span>`);
+    if (id === c.location.lair && s.captives?.length) badges.push(`<span class="badge captive" title="${s.captives.length} held here. The next dies ${Math.min(...s.captives.map((x) => x.timer)) <= 1 ? 'at the end of this turn' : `in ${Math.min(...s.captives.map((x) => x.timer))} turns`}. Reach this place to free them.">${glyph('lock')}${s.captives.length} held · ${Math.min(...s.captives.map((x) => x.timer))} turn${Math.min(...s.captives.map((x) => x.timer)) > 1 ? 's' : ''}</span>`);
     el.classList.toggle('flooded', isFlooded(c, s, id));
     el.classList.toggle('ringing', s.env.ringing === id || (rk === 'bus' && !!s.env.bus && hasTag(c, id, 'bus')));
     el.classList.toggle('haven', haven(c, s, id));
@@ -1286,19 +1299,42 @@ function shortWhy(why?: string): string | undefined {
   return map.find(([re]) => re.test(why))?.[1] ?? why.toLowerCase();
 }
 
+/** Card number keys stay with their card all turn: playing one never renumbers the rest. */
+const handKeys = new Map<number, number>();
+let handKeysTurn = '';
+function syncHandKeys(s: GameState) {
+  const turn = `${s.round}:${s.phase === 'action' ? 'a' : 'b'}`;
+  if (turn !== handKeysTurn) {
+    handKeysTurn = turn;
+    handKeys.clear();
+  }
+  const inHand = new Set(s.heroine.hand.map((x) => x.uid));
+  for (const uid of [...handKeys.keys()]) if (!inHand.has(uid)) handKeys.delete(uid);
+  const used = new Set(handKeys.values());
+  for (const x of s.heroine.hand) {
+    if (handKeys.has(x.uid)) continue;
+    const k = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].find((n) => !used.has(n));
+    if (k === undefined) break;
+    handKeys.set(x.uid, k);
+    used.add(k);
+  }
+}
+
 function updateBottom() {
   const s = game!;
   const c = content!;
   const h = s.heroine;
+  syncHandKeys(s);
   const cards = h.hand
-    .map((card, i) => {
+    .map((card) => {
       const d = actionDef(c, card.id);
       const chk = check(c, s, { type: 'playCard', uid: card.uid });
-      const disc = s.phase === 'action' && !s.pending && h.nerve >= 0 ? `<span class="disc" data-discard="${card.uid}" title="Discard this card for +1 nerve">discard +1${sym('nerve')}</span>` : '';
+      const disc = s.phase === 'action' && !s.pending && h.nerve >= 0 ? `<span class="disc" data-discard="${card.uid}" role="button" aria-label="Discard ${esc(d.name)} for +1 nerve" title="Discard this card for +1 nerve">✕ +1${sym('nerve')}</span>` : '';
       const warn = chk.ok && h.nerve - chk.cost < 0 ? ' · ends your turn' : '';
       // Say why a card is greyed out right on it (tooltips never show on touch).
       const why = !chk.ok && s.phase === 'action' && !s.pending ? shortWhy(chk.why) : undefined;
-      return cardHtml(c, s, d, `data-card="${card.uid}" ${chk.ok ? '' : 'disabled'} title="${esc((chk.why ? chk.why + '. ' : '') + d.flavor + warn)}"`, disc, i, why);
+      const k = handKeys.get(card.uid);
+      return cardHtml(c, s, d, `data-card="${card.uid}" ${chk.ok ? '' : 'disabled'} title="${esc((chk.why ? chk.why + '. ' : '') + d.flavor + warn)}"`, disc, k === undefined ? undefined : (k + 9) % 10, why);
     })
     .join('');
   const answer =
@@ -1320,22 +1356,26 @@ function updateBottom() {
   const rose = lastHorrorShown !== null && h.horror > lastHorrorShown;
   const fell = lastHorrorShown !== null && h.horror < lastHorrorShown;
   lastHorrorShown = h.horror;
-  const pile = `<div class="status ${rose ? 'up' : fell ? 'down' : ''}" title="Horror ${h.horror}: every Horror Roll uses ${horrorDice(s)} dice before bonuses">
-    <div class="st-h"><span class="st-l">${sym('horror', { big: true })}<em>horror</em></span><span class="st-v ${h.horror >= 4 ? 'bad' : ''}">${h.horror}<small>/${MAX_HORROR}</small></span></div>
-    <div class="st-m">${track.map((_, i) => `<i class="${i <= h.horror && i > 0 ? 'on' : ''} ${i === h.horror ? 'cur' : ''}"></i>`).join('')}</div>
-    <div class="st-row"><span title="Dice per roll">${sym('dice')}<b>${horrorDice(s)}</b><em>dice</em></span><span class="${h.nerve < 0 ? 'bad' : ''}" title="Nerve to spend">${sym('nerve')}<b>${h.nerve}</b><em>nerve</em></span></div>
+  // One place for her numbers: health, horror and what it costs in dice, nerve.
+  const hpTitle = h.token === null ? `Health ${h.health} of ${h.maxHealth}. Second-chance token used: the next time she runs out, she dies.` : `Health ${h.health} of ${h.maxHealth}, plus a hidden second-chance token: when her health runs out it is revealed, and a number gets her back up.`;
+  const pile = `<div class="status ${rose ? 'up' : fell ? 'down' : ''}">
+    <div class="st-row st-top"><span class="st-hp ${h.health <= 2 ? 'bad' : ''}" title="${esc(hpTitle)}">${sym('health')}<b>${h.health}</b><small>/${h.maxHealth}${h.token !== null ? '+?' : ''}</small><em>health</em></span><span class="st-nv ${h.nerve < 0 ? 'bad' : ''}" title="Nerve pays for cards. It resets each turn; discard a card for +1.">${sym('nerve')}<b>${h.nerve}</b><em>nerve</em></span></div>
+    <div class="st-row st-hr" title="Horror ${h.horror}: every roll uses ${horrorDice(s)} dice before bonuses. Higher horror, fewer dice; calm cards lower it."><span class="${h.horror >= 4 ? 'bad' : ''}">${sym('horror')}<b>${h.horror}</b><em>horror</em></span><i class="st-to">→</i><span>${sym('dice')}<b>${horrorDice(s)}</b><em>dice</em></span></div>
+    <div class="st-m">${track.map((d, i) => `<i class="${i <= h.horror && i > 0 ? 'on' : ''} ${i === h.horror ? 'cur' : ''}" title="Horror ${i}: ${d} dice"></i>`).join('')}</div>
     <div class="st-row dim"><span>${h.hand.length}/${HAND_LIMIT} cards</span><span>${s.discard.length} used</span></div>
     ${buffChips(s)}
   </div>`;
   let main = '';
   if (s.pending?.kind === 'move')
-    main = `<button class="endturn stop" data-act="stopMove">Stop here <small style="display:block;font-size:10px;opacity:.8">${(s.pending as { left: number }).left} step${(s.pending as { left: number }).left > 1 ? 's' : ''} unused · S</small></button>`;
-  else if (s.phase === 'action')
-    main = `<button class="endturn" data-act="endAction" ${check(c, s, { type: 'endAction' }).ok ? '' : 'disabled'}>End Action <small style="display:block;font-size:10px;opacity:.7">${h.nerve}${sym('nerve')} → Shop · E</small></button>`;
-  else if (s.phase === 'planning')
-    main = `<button class="endturn shop-btn" data-go="openPlan">Shop <small style="display:block;font-size:10px;opacity:.8">${h.nerve}${sym('nerve')} · B</small></button><button class="endturn" data-act="endPlanning">Done <small style="display:block;font-size:10px;opacity:.7">{his} turn · E</small></button>`;
-  else if (s.phase === 'upkeep')
-    main = `<button class="endturn" data-act="endUpkeep" ${check(c, s, { type: 'endUpkeep' }).ok ? '' : 'disabled'}>Next turn <small style="display:block;font-size:10px;opacity:.7">E</small></button>`;
+    main = `<button class="endturn stop" data-act="stopMove">Stop here <small class="et-s">${(s.pending as { left: number }).left} step${(s.pending as { left: number }).left > 1 ? 's' : ''} unused<span class="kh"> · S</span></small></button>`;
+  else if (s.phase === 'action') {
+    const warn = endWarning();
+    main = `<button class="endturn ${warn ? 'warn' : ''}" data-act="endAction" ${check(c, s, { type: 'endAction' }).ok ? '' : 'disabled'}>End Action <small class="et-s">${warn ? `⚠ ${warn}` : `${h.nerve}${sym('nerve')} → Shop`}<span class="kh"> · E</span></small></button>`;
+  } else if (s.phase === 'planning') {
+    const warn = shopWarning();
+    main = `<button class="endturn shop-btn" data-go="openPlan">Shop <small class="et-s">${h.nerve}${sym('nerve')}<span class="kh"> · B</span></small></button><button class="endturn ${warn ? 'warn' : ''}" data-act="endPlanning">Done <small class="et-s">${warn ? `⚠ ${esc(warn)}` : '{his} turn'}<span class="kh"> · E</span></small></button>`;
+  } else if (s.phase === 'upkeep')
+    main = `<button class="endturn" data-act="endUpkeep" ${check(c, s, { type: 'endUpkeep' }).ok ? '' : 'disabled'}>Next turn <small class="et-s kh">E</small></button>`;
   else main = `<button class="endturn" disabled>{His} turn…</button>`;
   const bar = document.getElementById('bottombar')!;
   const keepX = bar.querySelector<HTMLElement>('.hand-row')?.scrollLeft ?? 0;
@@ -1343,7 +1383,7 @@ function updateBottom() {
   const mini = goal ? `<div class="goal-mini">${glyph('target')}<b>${esc(goal.title)}</b><span>${esc(goal.detail)}</span><button class="btn tiny gb-show" data-go="hint">Show me</button></div>` : '';
   bar.innerHTML = `
     <div>${pile}<div class="hand-wrap"><div class="actions hand-row">${cards}${answer}${ruleBtn}</div><button class="hand-more l" data-hscroll="-1" aria-label="Scroll hand left"></button><button class="hand-more r" data-hscroll="1" aria-label="Scroll hand right"></button></div></div>
-    <div class="endcol"><div class="endtools">${itemsButton(c, s)}<button class="btn small" data-go="undo" ${canUndo() ? '' : 'disabled'} title="Undo (Z): not after dice rolls or draws">${glyph('undo')} Undo</button><button class="btn small" data-go="hint" ${s.phase === 'action' || s.phase === 'planning' ? '' : 'disabled'} title="What would a survivor do? (H)">${glyph('bulb')} Hint</button></div>
+    <div class="endcol"><div class="endtools">${itemsButton(c, s)}<button class="btn small" data-go="undo" ${canUndo() ? '' : 'disabled'} title="Undo (Z): not after dice rolls or draws">${glyph('undo')} Undo</button></div>
     ${main}</div>${mini}`;
   const row = bar.querySelector<HTMLElement>('.hand-row')!;
   row.scrollLeft = keepX;
@@ -1373,14 +1413,30 @@ function itemCard(c: Content, id: string, extra = '') {
   return `<div class="itemcard ${x.kind} ${extra}">${itemIcon(x)}<b>${esc(x.name)}</b><span>${esc(x.text)}</span></div>`;
 }
 
+/**
+ * The next card to show on its own. At turn end the Terror card he flipped is read inside
+ * the turn summary instead, so the whole of his turn is one screen.
+ */
+function nextReveal(): Reveal | undefined {
+  const s = game;
+  const merge = !!s && s.phase === 'upkeep' && !s.pending;
+  return cardQueue.find((r) => !(merge && r.kind === 'terror'));
+}
+
 function updateOverlay() {
+  drawOverlay();
+  // Under a modal, the board and the hand are out of reach: one set of controls at a time.
+  const modalUp = !!document.querySelector('#overlay-root .overlay');
+  document.getElementById('game')?.toggleAttribute('inert', modalUp);
+}
+function drawOverlay() {
   const s = game!;
   const c = content!;
   const h = s.heroine;
   const root = document.getElementById('overlay-root')!;
   if (overlayLocked || playing) return;
-  if (cardQueue.length) {
-    const r = cardQueue[0];
+  const r = nextReveal();
+  if (r) {
     let kind = '';
     let name = '';
     let text = '';
@@ -1422,7 +1478,7 @@ function updateOverlay() {
         <h2>${esc(name)}</h2>
         <p>${esc(text)}</p>
         ${fx ? `<div class="fxline">${esc(fx)}</div>` : ''}
-        <button class="btn primary" data-go="ackCard">Continue <small>(space)</small></button>
+        <button class="btn primary" data-go="ackCard">Continue <small class="kh">(space)</small></button>
       </div></div></div>`;
     return;
   }
@@ -1476,7 +1532,7 @@ function updateOverlay() {
       <div class="res-tag b-${band}">${succ} success${succ === 1 ? '' : 'es'}: ${band === 'great' ? 'best row' : band === 'good' ? 'middle row' : 'fail row'}</div>
       <div class="ladder">${rows}</div>
       ${offer}
-      <button class="btn primary take" data-act="resolveRoll">Keep it: ${fxHtml(fx(band))} <small>(space)</small></button>
+      <button class="btn primary take" data-act="resolveRoll">Keep it: ${fxHtml(fx(band))} <small class="kh">(space)</small></button>
     </div></div>`;
     return;
   }
@@ -1493,7 +1549,7 @@ function updateOverlay() {
       <h2>Keep up to ${p.keep}</h2>
       <p>The rest go back on top of the pile, face up.</p>
       <div class="swap-row">${p.drawn.map((id, i) => `<button class="swap-opt ${searchPicks.includes(i) ? 'sel' : ''}" data-spick="${i}">${itemCard(c, id)}<small>${searchPicks.includes(i) ? 'Keeping' : 'Keep'}</small></button>`).join('')}</div>
-      <button class="btn primary" data-go="keepPicks">Keep ${searchPicks.length} <small>(space)</small></button>
+      <button class="btn primary" data-go="keepPicks">Keep ${searchPicks.length} <small class="kh">(space)</small></button>
     </div></div>`;
     return;
   }
@@ -1541,10 +1597,14 @@ function updateOverlay() {
         return cardHtml(c, s, actionDef(c, x.id), `data-react="${x.uid}" ${chk.ok ? '' : `disabled title="${esc(chk.why ?? '')}"`}`);
       })
       .join('');
+    // A reaction that only blunted the blow: say so, so a second prompt isn't a second attack.
+    let hitAt = s.log.length - 1;
+    while (hitAt >= 0 && !/ attacks her \(\d+ damage\)/.test(s.log[hitAt].text)) hitAt--;
+    const tried = hitAt >= 0 ? s.log.slice(hitAt + 1).find((l) => l.text.startsWith('Reaction: '))?.text.slice(10, -1) : undefined;
     root.innerHTML = `<div class="overlay"><div class="draft react-ov">
-      <div class="kind">Reaction</div>
-      <h2>${esc(s.attack?.by !== undefined ? (c.killer.minions?.name ?? 'A minion') : c.killer.name)} attacks: ${dmg} damage</h2>
-      <p>You have <b>${h.health}</b> health${h.token !== null ? ', plus your hidden second-chance token' : ' and no second-chance token left'}. A reaction card costs nerve from next turn and protects against this one attack.</p>
+      <div class="kind">${tried ? 'Same attack' : 'Reaction'}</div>
+      <h2>${tried ? `${esc(tried)} didn’t stop it all: ${dmg} damage still coming` : `${esc(s.attack?.by !== undefined ? (c.killer.minions?.name ?? 'A minion') : c.killer.name)} attacks: ${dmg} damage`}</h2>
+      <p>You have <b>${h.health}</b> health${h.token !== null ? ', plus your hidden second-chance token' : ' and no second-chance token left'}. ${tried ? 'You can play another reaction against what’s left, or take it.' : 'A reaction card costs nerve from next turn and protects against this one attack.'}</p>
       <div class="draft-row">${reacts}</div>
       <button class="btn primary" data-act="takeHit">Take the hit (${dmg})</button>
     </div></div>`;
@@ -1567,7 +1627,7 @@ function updateOverlay() {
       <span class="pb-k">Shop</span>
       <span class="pb-v">${sym('nerve')}<b class="${h.nerve <= 0 ? 'bad' : ''}">${h.nerve}</b> to spend</span>
       <span class="pb-v"><b class="${h.hand.length >= HAND_LIMIT ? 'bad' : ''}">${h.hand.length}</b>/${HAND_LIMIT} cards</span>
-      <button class="btn primary" data-go="openPlan">${glyph('pack')} Back to the shop <small>(B)</small></button>
+      <button class="btn primary" data-go="openPlan">${glyph('pack')} Back to the shop <small class="kh">(B)</small></button>
     </div>`;
     return;
   }
@@ -1602,7 +1662,9 @@ function updateOverlay() {
       ? 'Your hand is full. Play or discard cards next turn to make room.'
       : h.nerve <= 0
         ? 'Out of nerve. You can still take the free cards, or press Done.'
-        : `Cards you played went back to the shop, not your hand: buy what you’ll need next turn. Unspent nerve is lost (it resets to ${resetTo}).`;
+        : s.round <= 2
+          ? `Cards you played came back here, not to your hand. Unspent nerve is lost.`
+          : '';
     // The classic first-game trap: ending Planning with no way to move.
     const canMove = h.hand.some((x) => actionDef(c, x.id).tags.includes('move'));
     const walkLeft = (s.tableau['ac-walk'] ?? 0) > 0;
@@ -1610,20 +1672,18 @@ function updateOverlay() {
     const needs = full ? [] : planNeeds(c, s);
     const moveWarn = canMove || full ? '' : `<div class="shop-warn">${walkLeft ? 'No movement card for next turn. Take a free <b>Walk</b>.' : 'No movement card for next turn. Buy one from the <b>Move</b> shelf.'}</div>`;
     root.innerHTML = `<div class="overlay draft-ov shop-ov"><div class="draft tableau shop">
-      <header class="shop-head">
-        <div class="shop-title">
-          <div class="kind">Turn ${s.round} · Shop</div>
-          <h2>Stock up</h2>
-          <p class="shop-goal" ${tutorial.active ? 'hidden' : ''}>${glyph('target')} Next turn: <b>${esc(goal.title)}</b>. ${needs.length ? `You still need ${needs.join(' and ')}.` : 'Your hand covers it.'}</p>
-          <p>${note}</p>
+      <header class="shop-head lean">
+        <div class="shop-line">
+          <h2>Shop <small>turn ${s.round}</small></h2>
+          <span class="shop-meter m-nerve ${h.nerve <= 0 ? 'empty' : ''}" title="Unspent nerve is lost: it resets to ${resetTo} next turn">${sym('nerve')}<b>${h.nerve}</b> to spend</span>
+          <span class="shop-meter m-hand ${full ? 'full' : ''}" title="${full ? 'Hand full' : `Room for ${HAND_LIMIT - h.hand.length} more`}"><b>${h.hand.length}</b>/${HAND_LIMIT} cards</span>
         </div>
-        <div class="shop-meter m-nerve ${h.nerve <= 0 ? 'empty' : ''}"><span class="ml">${sym('nerve', { big: true })} Nerve to spend</span><span class="mv">${h.nerve}</span><span class="ms">resets to ${resetTo} next turn</span></div>
-        <div class="shop-meter m-hand ${full ? 'full' : ''}"><span class="ml">Cards in hand</span><span class="mv">${h.hand.length}<small>/${HAND_LIMIT}</small></span><span class="ms">${full ? 'hand full' : `room for ${HAND_LIMIT - h.hand.length} more`}</span></div>
+        <p class="shop-goal" ${tutorial.active ? 'hidden' : ''}>${glyph('target')} Next turn: <b>${esc(goal.title)}</b>. ${needs.length ? `You still need ${needs.join(' and ')}.` : 'Your hand covers it.'}${note ? ` <span class="shop-note">${note}</span>` : ''}</p>
       </header>
       <div class="shop-body" data-scroll="shop">${shelves}</div>
       <footer class="shop-foot">${moveWarn}
         <div class="shop-hand"><span class="sh-l">Your hand</span>${handChips || '<i class="chip-c">empty</i>'}</div>
-        <div class="row-btns"><button class="btn" data-go="undo" ${canUndo() ? '' : 'disabled'} title="Undo your last buy (Z)">${glyph('undo')} Undo</button><button class="btn" data-go="hint" title="What should I buy? (H)">${glyph('bulb')} Hint</button><button class="btn" data-go="hidePlan">Peek at the board <small>(B)</small></button><button class="btn primary" data-act="endPlanning">Done: {his} turn <small>(E)</small></button></div>
+        <div class="row-btns"><button class="btn" data-go="undo" ${canUndo() ? '' : 'disabled'} title="Undo your last buy (Z)">${glyph('undo')} Undo</button><button class="btn" data-go="hint" title="What should I buy? (H)">${glyph('bulb')} Hint</button><button class="btn" data-go="hidePlan">Peek at the board <small class="kh">(B)</small></button><button class="btn primary ${shopWarning() ? 'warn' : ''}" data-act="endPlanning">Done: {his} turn${shopWarning() ? ` <small class="sw">⚠ ${esc(shopWarning())}</small>` : ''} <small class="kh">(E)</small></button></div>
       </footer>
     </div></div>`;
     const body = root.querySelector<HTMLElement>('.shop-body');
@@ -1631,50 +1691,67 @@ function updateOverlay() {
     return;
   }
   if (s.phase === 'upkeep' && upkeepHidden !== s.round) {
-    // Collapse repeats ("He heals 1." ×3) so a long late-game turn stays readable.
+    // His whole turn on one screen: a plain headline, what changed, the Terror card he flipped,
+    // and the blow-by-blow folded underneath for whoever wants it.
+    const terrors = cardQueue.filter((r): r is { kind: 'terror'; id: string } => r.kind === 'terror');
     const counts = new Map<string, { n: number; tone?: string }>();
     for (const l of s.log.slice(killerLogStart)) {
-      if (/^.+'s turn\.$/.test(l.text)) continue;
+      if (/^.+'s turn\.$/.test(l.text) || (terrors.length && /^TERROR/.test(l.text))) continue;
       const e = counts.get(l.text);
       if (e) e.n++;
       else counts.set(l.text, { n: 1, tone: l.tone });
     }
-    const lines = [...counts].map(([t, e]) => `<li class="${e.tone ?? ''} ${/^(TERROR|FINALE|POWER|EVENT)/.test(t) ? 'big' : ''}">${esc(t)}${e.n > 1 ? ` <b class="x">×${e.n}</b>` : ''}</li>`).join('');
+    const lines = [...counts].map(([t, e]) => `<li class="${e.tone ?? ''} ${/^(FINALE|POWER|EVENT)/.test(t) ? 'big' : ''}">${esc(t)}${e.n > 1 ? ` <b class="x">×${e.n}</b>` : ''}</li>`).join('');
     const chips: string[] = [];
+    let headline = '';
     if (turnStart) {
-      const dh = totalHealth(s) - turnStart.health;
-      if (dh < 0) chips.push(`<span class="chip-s bad">−${-dh} health</span>`);
-      const dk = s.slain - turnStart.slain;
-      if (dk > 0) chips.push(`<span class="chip-s bad">${dk} survivor${dk > 1 ? 's' : ''} killed</span>`);
-      const db = s.killer.bloodlust - turnStart.bloodlust;
+      const ts = turnStart;
+      const hurt = ts.health - totalHealth(s);
+      const dead = s.slain - ts.slain;
+      const dh = h.horror - ts.horror;
+      const db = s.killer.bloodlust - ts.bloodlust;
+      const mv = killerMoveValue(c, s);
+      const at = killerAttack(c, s);
+      if (hurt > 0) chips.push(`<span class="chip-s bad">−${hurt} health</span>`);
+      if (dead > 0) chips.push(`<span class="chip-s bad">${dead} survivor${dead > 1 ? 's' : ''} killed</span>`);
+      if (dh > 0) chips.push(`<span class="chip-s warn">horror +${dh} → ${horrorDice(s)} dice</span>`);
+      if (dh < 0) chips.push(`<span class="chip-s good">horror ${dh}</span>`);
       if (db > 0) chips.push(`<span class="chip-s warn">bloodlust +${db}</span>`);
-      const dkh = s.killer.health - turnStart.killerHealth;
+      if (mv !== ts.move || at !== ts.attack) chips.push(`<span class="chip-s warn">now move ${mv} · attack ${at}</span>`);
+      const dkh = s.killer.health - ts.killerHealth;
       if (dkh > 0) chips.push(`<span class="chip-s warn">{he} healed ${dkh}</span>`);
-      const dm = s.minions.length - turnStart.minions;
+      const dm = s.minions.length - ts.minions;
       if (dm > 0) chips.push(`<span class="chip-s warn">+${dm} ${esc(dm > 1 ? c.killer.minions?.plural ?? 'minions' : (c.killer.minions?.name ?? 'minion').replace(/^(A|An) /, ''))}</span>`);
-      if (s.killer.finale && !turnStart.finale) chips.push('<span class="chip-s bad">the Finale begins</span>');
-      if (!chips.length) chips.push('<span class="chip-s good">you came through untouched</span>');
-    }
-    if (s.lastTerror && s.log.slice(killerLogStart).some((l) => l.text.startsWith('TERROR'))) chips.push(`<span class="chip-s">Terror: ${esc(terrorDef(c, s.lastTerror).name)}</span>`);
-    // One plain line first: what that turn meant for her. Details below for whoever wants them.
-    const headline = (() => {
-      if (!turnStart) return '';
-      const hurt = turnStart.health - totalHealth(s);
-      const dead = s.slain - turnStart.slain;
+      if (s.saved > ts.saved) chips.push(`<span class="chip-s good">${s.saved - ts.saved} got out</span>`);
+      // One plain line: what that turn meant for her, and where he is now.
       const parts: string[] = [];
       if (dead > 0) parts.push(`{He} killed ${dead > 1 ? `${dead} survivors` : 'a survivor'}.`);
       if (hurt > 0) parts.push(`{He} hurt you: −${hurt} health.`);
-      if (s.killer.finale && !turnStart.finale) parts.push('The Finale begins: {he} hunts only you now.');
-      if (!parts.length) parts.push(s.killer.loc === s.heroine.loc ? 'You’re safe, but {he}’s right next to you.' : 'You’re safe this turn.');
-      return parts.join(' ');
-    })();
+      if (s.killer.finale && !ts.finale) parts.push('The Finale begins: {he} hunts only you now.');
+      if (!parts.length) parts.push('You’re safe this turn.');
+      const kAt = killerShownAt(c, s);
+      const far = kAt === h.loc ? 0 : distances(c, h.loc)[kAt] ?? 9;
+      const where = !killerSeen(c, s)
+        ? `You can’t see {him}${s.env.seen ? `: last seen at ${esc(nodeName(c, s.env.seen))}` : ''}.`
+        : far === 0
+          ? '{He}’s right here with you.'
+          : `{He}’s at ${esc(nodeName(c, kAt))}, ${far} step${far > 1 ? 's' : ''} away.`;
+      headline = `${parts.join(' ')} <span class="kt-where ${far <= 1 ? 'bad' : ''}">${where}</span>`;
+    }
+    const terrorHtml = terrors
+      .map((r) => {
+        const td = terrorDef(c, r.id);
+        return `<div class="kt-terror ${td.tone === 'calm' ? 'calm' : 'killer'}">${eventStill(td, 'terror') ? `<div class="kt-still">${eventStill(td, 'terror')}</div>` : ''}<div class="kt-tx"><span class="kind">Terror · ${s.terrorDeck.length} left</span><b>${esc(td.name)}</b><p>${esc(td.text)}</p><span class="fxline">${esc(describeEffects(td.effects))}</span></div></div>`;
+      })
+      .join('');
+    const n = [...counts].length;
     root.innerHTML = `<div class="overlay"><div class="killerturn">
       <h2>${esc(c.killer.name)}</h2>
       ${headline ? `<p class="kt-head">${headline}</p>` : ''}
-      <div class="kt-sum">${chips.join('')}</div>
-      <ul class="kt-log">${lines || '<li>{He} waits in the dark.</li>'}</ul>
-      <p class="dim">Turn end: you may move items between your hands and backpack now.</p>
-      <div class="row-btns"><button class="btn" data-go="hideUpkeep">Rearrange items</button><button class="btn primary" data-act="endUpkeep">Next turn <small>(space)</small></button></div>
+      ${chips.length ? `<div class="kt-sum">${chips.join('')}</div>` : ''}
+      ${terrorHtml}
+      ${n ? `<details class="kt-more"><summary>Everything that happened (${n})</summary><ul class="kt-log">${lines}</ul></details>` : ''}
+      <div class="row-btns"><button class="btn" data-go="hideUpkeep" title="Move items between your hands and backpack before the next turn">Rearrange items</button><button class="btn primary" data-act="endUpkeep">Next turn <small class="kh">(space)</small></button></div>
     </div></div>`;
     return;
   }
@@ -1731,17 +1808,28 @@ function updateOverlay() {
 function act(a: Action) {
   if (!game || !content || overlayLocked || playing) return;
   clearCoach();
-  if (a.type === 'endAction' && game.heroine.nerve > 0 && !confirmEnd()) return;
   if (a.type === 'endAction') document.querySelector('.toast')?.remove();
-  if (a.type === 'endPlanning' && !confirmShop()) return;
+  if (a.type === 'endPlanning' && performance.now() - shopOpenedAt < 800) return; // a held-down or doubled E
   if (a.type === 'endPlanning') {
     killerLogStart = game.log.length;
-    turnStart = { health: totalHealth(game), slain: game.slain, saved: game.saved, bloodlust: game.killer.bloodlust, killerHealth: game.killer.health, finale: game.killer.finale, minions: game.minions.length };
+    turnStart = { health: totalHealth(game), slain: game.slain, saved: game.saved, bloodlust: game.killer.bloodlust, killerHealth: game.killer.health, finale: game.killer.finale, minions: game.minions.length, horror: game.heroine.horror, move: killerMoveValue(content, game), attack: killerAttack(content, game) };
   }
   const prev = game;
-  const next = dispatch(content, game, a);
+  let next = dispatch(content, game, a);
   if (next === game) return;
+  // Nothing to decide, nothing to wait for: a roll no buy-up could change, or a search
+  // that keeps everything it found (the guided night still pauses, to teach them).
+  if (!tutorial.active) {
+    if (next.pending?.kind === 'roll' && !rollChoice(content, next)) next = chain(content, next, { type: 'resolveRoll' });
+    if (next.pending?.kind === 'search' && autoKeep(content, next)) {
+      const found = (next.pending as { drawn: string[] }).drawn;
+      next = chain(content, next, { type: 'keep', picks: found.map((_, i) => i) });
+      foundNote = found.map((id) => itemDef(content!, id).name).join(', ');
+    }
+  }
   game = next;
+  // The Terror card was read in the turn summary.
+  if (a.type === 'endUpkeep') for (let i = cardQueue.length - 1; i >= 0; i--) if (cardQueue[i].kind === 'terror') cardQueue.splice(i, 1);
   if (a.type !== 'convert') {
     convertDie = null;
     convertPick = [];
@@ -1774,13 +1862,17 @@ function act(a: Action) {
     const came = followPlan(content, prev, prev.heroine.loc, game.heroine.loc).count;
     if (left && came > 0) showTip('leftbehind', `${left} survivor${left > 1 ? 's' : ''} stayed at ${esc(nodeName(content, prev.heroine.loc))}: you can lead only ${escortCap(content)} at a time. Come back for them.`);
   }
-  persist();
   if (!runFx(game)) updateGame();
+  persist(); // after the effects, so cards they flipped are saved with the night
   if (a.type === 'resolveRoll' && prev.rolling) showRollResult(actionDef(content, prev.rolling.card), prev.rolling.dice.filter((v) => v >= 5).length + prev.rolling.converted.length);
-  else if (game.lastRoll && game.lastRoll.id !== prev.lastRoll?.id && game.pending?.kind !== 'roll') {
-    // A roll with nothing to decide resolves on the spot, with no tray: still say how it went.
+  else if (game.lastRoll && game.lastRoll.id !== prev.lastRoll?.id && game.pending?.kind !== 'roll' && !document.querySelector('.dice-catch')) {
+    // A roll that resolved with no tray on screen: still say how it went (the tray says it itself).
     const card = content.actions.find((d) => d.name === game!.lastRoll!.label);
     if (card) showRollResult(card, game.lastRoll.successes);
+  }
+  if (foundNote) {
+    toast(`${glyph('pack')} Found: <b>${esc(foundNote)}</b>`, 3500);
+    foundNote = '';
   }
   contextualTips();
 }
@@ -1820,32 +1912,48 @@ function rollOutcome(d: ActionCardDef, hits: number): { band: 'great' | 'good' |
   return { band, html: `${hitTxt} → ${what}` };
 }
 
-let endWarned = -1;
-let shopWarned = -1;
 /** The search the pre-picked items belong to. */
 let searchFor = '';
 /** When the Shop opened: a held-down or doubled E mustn't close it unseen. */
 let shopOpenedAt = 0;
-/** Leaving the Shop with nerve the coach would still spend: say so once a turn. */
-function confirmShop(): boolean {
-  const s = game!;
-  if (shopWarned === s.round || tutorial.active || s.heroine.nerve <= 0) return true;
-  if (advise(content!, s).action.type !== 'buy') return true;
-  shopWarned = s.round;
-  toast(`You still have ${s.heroine.nerve} nerve, and the Shop has cards you need. Leftover nerve is lost. Click <b>Done</b> again to leave anyway.`);
-  return false;
-}
+/** What a search kept on its own, said once the dice have settled. */
+let foundNote = '';
 
-function confirmEnd(): boolean {
-  // Only a nudge when a card could still be played; never during the guided night (it just asked for this).
-  if (endWarned === game!.round || tutorial.active) return true;
-  // Show me / Hint would say end here too: don't second-guess it.
-  if (advise(content!, game!).action.type === 'endAction') return true;
-  const playable = game!.heroine.hand.some((x) => check(content!, game!, { type: 'playCard', uid: x.uid }).ok);
-  if (!playable) return true;
-  endWarned = game!.round;
-  toast(`You could still play a card. Unspent nerve (${game!.heroine.nerve}) carries into the Shop for buying. Press End Action again to move on.`);
-  return false;
+/** Run a follow-up action on a fresh state, keeping the effects of both for the screen. */
+function chain(c: Content, s: GameState, a: Action): GameState {
+  const n = dispatch(c, s, a);
+  if (n === s) return s;
+  n.fx = [...s.fx, ...n.fx];
+  return n;
+}
+/** A roll worth stopping on: a 3 or 4 she can afford to buy up, and the better row matters. */
+function rollChoice(c: Content, s: GameState): boolean {
+  const r = s.rolling;
+  if (!r) return false;
+  const succ = r.dice.filter((x) => x >= 5).length + r.converted.length;
+  const partial = r.dice.some((v, i) => v >= 3 && v <= 4 && !r.converted.includes(i));
+  return partial && r.converted.length < MAX_BUYUPS && succ < 2 && buyUpMatters(c, s) && s.heroine.hand.length >= CONVERT_COST;
+}
+/** A search with nothing to choose: room for all of it, and the coach would keep it all. */
+function autoKeep(c: Content, s: GameState): boolean {
+  const p = s.pending as { kind: 'search'; drawn: string[]; keep: number };
+  if (p.drawn.length > p.keep) return false;
+  const adv = advise(c, s).action;
+  return adv.type === 'keep' && adv.picks.length === p.drawn.length;
+}
+/** Leaving now would waste something: said on the button itself, never as a pop-up. */
+function endWarning(): string {
+  const s = game!;
+  const c = content!;
+  if (tutorial.active || s.phase !== 'action' || s.heroine.nerve <= 0) return '';
+  if (advise(c, s).action.type === 'endAction') return '';
+  const n = s.heroine.hand.filter((x) => check(c, s, { type: 'playCard', uid: x.uid }).ok).length;
+  return n ? `${n} card${n > 1 ? 's' : ''} still playable` : '';
+}
+function shopWarning(): string {
+  const s = game!;
+  if (tutorial.active || s.phase !== 'planning' || s.heroine.nerve <= 0) return '';
+  return advise(content!, s).action.type === 'buy' ? `${s.heroine.nerve} nerve left: it’s lost` : '';
 }
 
 function readyItem(uid: number) {
@@ -1881,7 +1989,7 @@ function showMapKey() {
     rk === 'corn' ? `<tr><td><span class="badge env corn">${glyph('corn')}</span></td><td><b>Corn</b>: {he} can’t be seen here from more than 1 step away. A faded pin with <b>?</b> marks where you last saw {him}.</td></tr><tr><td><span class="badge env">${glyph('eye')}</span></td><td><b>Look-out</b>: climb up to see {him} until the turn ends.</td></tr>` : '',
     g?.kind === 'traps' ? `<tr><td><span class="badge trap">${glyph('trap')}</span></td><td><b>Trap</b>: step in and lose 1 health; your move stops there.</td></tr>` : '',
     g?.kind === 'pose' ? `<tr><td><span class="badge posed">${glyph('mannequin')}next</span></td><td><b>Mannequin</b>: where {he} strikes next turn. A barricade there keeps {him} out.</td></tr>` : '',
-    g?.kind === 'captives' ? `<tr><td><span class="badge captive">${glyph('lock')}1·2</span></td><td><b>Captives</b> in {his} lair: how many, and turns left. Reach the lair to free them.</td></tr>` : '',
+    g?.kind === 'captives' ? `<tr><td><span class="badge captive">${glyph('lock')}1 held · 2 turns</span></td><td><b>Captives</b> in {his} lair: how many, and the turns before the next one dies. Reach the lair to free them.</td></tr>` : '',
   ].join('');
   modal(`<h2>Map key</h2><table class="keytable">
     <tr><td><span class="kpin you"></span></td><td><b>You</b>: the white pin with your name.</td></tr>
@@ -1961,7 +2069,7 @@ function inspectNode(id: string | null) {
 
 /** The goal banner on the map: what she's after right now, and a way to be shown. */
 function goalBar(g: Goal): string {
-  return `<span class="gb-k">${glyph('target')} Goal</span><b class="gb-t">${esc(g.title)}</b><span class="gb-d">${esc(g.detail)}</span><button class="btn tiny gb-show" data-go="hint" title="${esc(g.why ?? 'Show me the next move')} (H)">Show me</button>`;
+  return `<span class="gb-k">${glyph('target')} Goal</span><b class="gb-t">${esc(g.title)}</b><span class="gb-d" title="${esc(g.detail)}">${esc(g.detail)}</span><button class="btn tiny gb-show" data-go="hint" title="${esc(g.why ?? 'Show me the next move')} (H)">Show me</button>`;
 }
 
 // ── Coach pointer: Hint / Show me rings the thing to click and says why ──
@@ -2107,6 +2215,7 @@ async function playback(s: GameState) {
   };
   const st = { diceShown: false };
   try {
+    await wait(450); // a breath: the stage clears, then he moves
     for (const f of s.fx) {
       if (f.t === 'kstep') {
         const d = distances(c, her)[f.at] ?? 9;
@@ -2115,11 +2224,11 @@ async function playback(s: GameState) {
           tok?.classList.toggle('blink', !!f.jump);
           place(f.at);
           audio.step(d === 0 ? 1 : d === 1 ? 0.8 : d === 2 ? 0.5 : 0.3);
-          await wait(f.jump ? 520 : 430);
+          await wait(f.jump ? 650 : 560);
           tok?.classList.remove('blink');
         } else {
           audio.step(0.15); // somewhere in the corn
-          await wait(260);
+          await wait(320);
         }
       } else if (f.t === 'kstrike') {
         document.body.classList.add('hush');
@@ -2134,11 +2243,13 @@ async function playback(s: GameState) {
         document.body.classList.remove('slowmo');
       } else runOne(f, s, st);
     }
+    await wait(700); // let where he ended up sink in before the summary
   } finally {
     playing = false;
     document.body.classList.remove('playing', 'hush', 'slowmo');
     tok?.classList.remove('blink');
     if (game && screen === 'game') {
+      persist(); // with the cards his turn flipped
       updateGame();
       syncTeach(game);
     }
@@ -2316,8 +2427,13 @@ let clickGuardUntil = 0;
 function guardClicks(ms = 350) {
   clickGuardUntil = performance.now() + ms;
 }
+/** Something already speaking: a toast, or an open lesson bubble. One voice at a time. */
+function speaking(): boolean {
+  return !!document.querySelector('.toast, #tut:not(.waiting):not(:empty)');
+}
 function toast(html: string, ms = 5000) {
   document.querySelector('.toast')?.remove();
+  document.querySelector('.tip-note')?.remove(); // the tip can wait; this can't
   const t = document.createElement('div');
   t.className = 'toast';
   t.innerHTML = `<span>${html}</span><button class="btn small">OK</button>`;
@@ -2343,7 +2459,11 @@ function showTip(id: string, html: string) {
  * clear of the hand and the shop's buttons, and it fades on its own (× to
  * dismiss sooner). Only one at a time.
  */
-function tipNote(html: string, ms = 10000) {
+function tipNote(html: string, ms = 10000, tries = 8) {
+  if (speaking()) {
+    if (tries > 0) setTimeout(() => screen === 'game' && tipNote(html, ms, tries - 1), 1500);
+    return;
+  }
   document.querySelector('.tip-note')?.remove();
   const el = document.createElement('div');
   el.className = 'tip-note';
@@ -2660,6 +2780,7 @@ function navigate(go: string, el?: HTMLElement) {
       return;
     case 'toggleView':
       prefs.view = simpleView() ? 'full' : 'simple';
+      kMoreOpen = null; // the killer's rules fold or open with the view
       savePrefs();
       if (game) updateGame();
       return;
@@ -2720,12 +2841,15 @@ function navigate(go: string, el?: HTMLElement) {
       audio.play('card');
       return render();
     }
-    case 'ackCard':
-      cardQueue.shift();
+    case 'ackCard': {
+      const r = nextReveal();
+      if (r) cardQueue.splice(cardQueue.indexOf(r), 1);
+      persist();
       audio.play('card');
       updateOverlay();
       if (game) syncTeach(game);
       return;
+    }
     case 'start':
     case 'again':
       return startNewGame();
@@ -2734,6 +2858,7 @@ function navigate(go: string, el?: HTMLElement) {
       return startTutorial();
     case 'quit':
       tutorial.stop(false);
+      openLesson = ''; // leaving mid-lesson: it comes back next time
       lessons.stop(false);
       screen = 'title';
       game = null;
@@ -2754,17 +2879,22 @@ app.addEventListener('focusin', (e) => {
   // Keyboard focus only: a mouse click on a location shouldn't pin its tooltip open.
   const t = e.target as HTMLElement;
   const n = t.closest<HTMLElement>('[data-node]')?.dataset.node;
-  if (n && t.matches(':focus-visible')) inspectNode(n);
+  if (t.matches(':focus-visible')) inspectNode(n ?? null); // tabbing on past the map closes it
 });
+// Pointer off the map (or out of the window): the card about a place goes with it.
+document.addEventListener('mouseleave', () => inspectNode(null));
+app.addEventListener('mouseleave', () => inspectNode(null));
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
+  const t = e.target instanceof HTMLElement ? e.target : document.body;
   if (document.querySelector('.modal:not(.ending)')) {
     if (e.key === 'Escape') document.querySelector('.modal')?.closest('.overlay')?.remove();
     return;
   }
   if (e.key === 'r' || e.key === 'R') return showRules();
   if (!game || screen !== 'game') return;
+  if (e.key === 'Escape') return inspectNode(null);
   if (document.querySelector('.dicetray:not(.live)')) {
     if (e.key === ' ' || e.key === 'Enter') (document.querySelector('.dicetray') as HTMLElement).click();
     e.preventDefault();
@@ -2774,8 +2904,16 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'z' || e.key === 'Z') && !e.metaKey) return undo();
   if (e.key === 'h' || e.key === 'H') return showHint();
   if (e.key === ' ' || e.key === 'Enter') {
+    // A focused control (map node, Map key, a card) gets its own native click.
+    if (t.matches(':focus-visible') && t.closest('button, a, summary, [role="button"], select, textarea')) {
+      if (t.getAttribute('role') === 'button' && !(t instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        t.click();
+      }
+      return;
+    }
     e.preventDefault();
-    if (cardQueue.length) return navigate('ackCard');
+    if (nextReveal()) return navigate('ackCard');
     if (s.pending?.kind === 'roll') return act({ type: 'resolveRoll' });
     if (s.pending?.kind === 'search') return act({ type: 'keep', picks: [...searchPicks] });
     if (s.phase === 'upkeep') return act({ type: 'endUpkeep' });
@@ -2784,14 +2922,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 's' || e.key === 'S') return act({ type: 'stopMove' });
   if ((e.key === 'b' || e.key === 'B') && s.phase === 'planning') return navigate(planHidden === s.round ? 'openPlan' : 'hidePlan');
   if (/^[0-9]$/.test(e.key)) {
-    const card = s.heroine.hand[(Number(e.key) + 9) % 10];
-    if (card) act({ type: 'playCard', uid: card.uid });
+    const uid = [...handKeys].find(([, k]) => k === Number(e.key))?.[0];
+    if (uid !== undefined && s.heroine.hand.some((x) => x.uid === uid)) act({ type: 'playCard', uid });
     return;
   }
   if (e.key === 'a' || e.key === 'A') return act({ type: game && content?.location.rule.kind === 'calls' ? 'answer' : 'ruleAct' });
   if (e.key === 'e' || e.key === 'E') {
     if (s.phase === 'action') return act({ type: 'endAction' });
-    if (s.phase === 'planning') return performance.now() - shopOpenedAt < 800 ? undefined : act({ type: 'endPlanning' });
+    if (s.phase === 'planning') return act({ type: 'endPlanning' });
     if (s.phase === 'upkeep') return act({ type: 'endUpkeep' });
   }
 });
@@ -2827,6 +2965,15 @@ new MutationObserver((muts) => {
 }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title'] });
 
 window.addEventListener('resize', syncHandMore);
+// "How he works" stays the way the player left it across re-renders.
+document.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target as HTMLElement;
+    if (d instanceof HTMLDetailsElement && d.classList.contains('k-more')) kMoreOpen = d.open;
+  },
+  true,
+);
 startGrain(document.getElementById('grain') as HTMLCanvasElement);
 setGrainIntensity(prefs.grain);
 render();

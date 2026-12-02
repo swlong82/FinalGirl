@@ -98,6 +98,10 @@ describe('engine', () => {
 });
 
 describe('setup', () => {
+  it('the night opens with its title line, before anyone stumbles in', () => {
+    const s = newGame(C('rosa'), 5);
+    expect(s.log[0].text).toMatch(/^The feature begins\./);
+  });
   it('deals six starters, 10 terror cards, one ongoing event, and per-location item piles', () => {
     const c = C();
     const s = newGame(c, 5);
@@ -491,7 +495,7 @@ describe('tie-break policies', () => {
   it('player-adverse goes for the group next to her', () => {
     const s = tie('adverse');
     expect(s.killer.target).toBe('lotA');
-    expect(s.log.some((l) => l.text.startsWith('Tie-break (player-adverse)'))).toBe(true);
+    expect(s.log.some((l) => l.text.startsWith('Too close to call.'))).toBe(true);
   });
   it('most plausible keeps after his previous target', () => {
     expect(tie('plausible', 'restrooms').killer.target).toBe('restrooms');
@@ -499,7 +503,7 @@ describe('tie-break policies', () => {
   it('comedic wanders after the farther option and logs a pratfall', () => {
     const s = tie('comedic');
     expect(s.killer.target).toBe('restrooms');
-    expect(s.log.some((l) => l.text.startsWith('Tie-break (comedic)') && l.text.length > 60)).toBe(true);
+    expect(s.log.some((l) => / Then /.test(l.text) && l.text.length > 60)).toBe(true);
   });
   it('random is seeded and replayable', () => {
     expect(tie('random').killer.target).toBe(tie('random').killer.target);

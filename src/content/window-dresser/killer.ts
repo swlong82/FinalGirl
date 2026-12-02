@@ -4,7 +4,7 @@ import type { KillerPack } from '../../engine/types';
 export const windowDresser: KillerPack = {
   id: 'the-window-dresser',
   name: 'The Window Dresser',
-  epithet: 'Mr. Ambrose, who dressed the windows for thirty-one Christmases',
+  epithet: 'Mr. Pruett, who dressed the windows for thirty-one Christmases',
   art: 'dresser',
   health: 10,
   horror: 2,
@@ -30,11 +30,11 @@ export const windowDresser: KillerPack = {
   behavior: { text: 'He strikes where his mannequin stands, then poses a new one by whoever is closest. With no mannequin out, he goes for whoever is closest and attacks.', effects: [{ op: 'strikePose' }, { op: 'pose', who: 'any' }] },
   power: { name: 'Under Glass', text: 'He steps inside a display case and comes out glazed, hard as porcelain. 4 temporary health.', health: 4 },
   lore: [
-    'Mr. Ambrose dressed the Brandt & Co. windows from 1955 to 1985. He never married, never took a vacation, and never let anyone see a window before it was finished. People said his mannequins looked like they were holding their breath.',
+    'Mr. Pruett dressed the Brandt & Co. windows from 1955 to 1985. He never married, never took a vacation, and never let anyone see a window before it was finished. People said his mannequins looked like they were holding their breath.',
     'He wears a smooth porcelain mannequin face with painted eyebrows and nothing behind the eyes, a three-piece suit with a tape measure around the neck, and spotless white cotton gloves. He carries long pinking shears and a pincushion strapped to his wrist.',
     'He doesn’t chase anyone. He decides where they will be, and he waits for them there.',
   ],
-  weakness: { text: 'Find out what happened to Mr. Ambrose’s last window. Each lore item you find makes your attacks deal +1 damage; he has never been able to stand being seen unfinished.' },
+  weakness: { text: 'Find out what happened to Mr. Pruett’s last window. Each lore item you find makes your attacks deal +1 damage; he has never been able to stand being seen unfinished.' },
   finale: {
     name: 'The Christmas Window',
     text: 'Every display in the building turns its head toward her. He appears beside her, poses his last mannequin where she stands every turn, and his attacks deal +1. Every Upkeep in the Finale: bloodlust +1.',
