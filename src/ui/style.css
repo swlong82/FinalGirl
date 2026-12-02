@@ -1340,7 +1340,7 @@ b.ok { color: #2f6b3a; font-weight: 400; }
   .game { padding-bottom: 196px; }
 }
 @media (max-width: 700px) {
-  .inspect { left: 3% !important; right: 3% !important; top: 3% !important; width: auto; max-height: 70%; overflow: hidden; }
+  .inspect { left: 3% !important; right: 3% !important; top: 3% !important; bottom: auto !important; width: auto; max-height: 70%; overflow: hidden; }
 }
 @media (max-width: 560px) {
   .shop-foot .row-btns .btn[data-go=undo] { flex: 0 0 auto; font-size: 0; padding: 10px 12px; }
@@ -1778,3 +1778,15 @@ body.slowmo .board { filter: grayscale(.7) brightness(.75); transition: filter .
 }
 @media (max-width: 700px) { .goal-mini span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } }
 @media (max-width: 700px) { .topbar .view-tg { display: none; } } /* phones: Settings → Screen */
+@media (min-width: 701px) { .inspect { max-height: 96%; overflow: hidden; } }
+.status .st-thr { font-size: 10.5px; color: #ffb3c0; }
+/* The discard chip steps back until you reach for the card (always visible on touch). */
+@media (hover: hover) {
+  .act.fcard .disc { opacity: .35; transition: opacity .15s; }
+  .act.fcard:hover .disc, .act.fcard:focus-visible .disc { opacity: 1; }
+}
+/* Goal strip: two short lines fit in a fixed height, so nothing is cut and the map never jumps. */
+@media (min-width: 701px) {
+  .goal-strip { height: 44px; min-height: 44px; }
+  .gb-d { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; line-height: 1.25; }
+}

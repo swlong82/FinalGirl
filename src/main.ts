@@ -486,8 +486,9 @@ function backdrop() {
 }
 
 const LEGACY_SAVE_KEY = 'lastlight.save.v1';
-function savedGame(): { ids: [string, string, string]; state: GameState; legacy?: boolean; queue?: Reveal[] } | null {
-  const saved = load<{ ids: [string, string, string]; state: GameState; queue?: Reveal[] } | null>(SAVE_KEY, null);
+type SavedKeys = [string, [number, number][]];
+function savedGame(): { ids: [string, string, string]; state: GameState; legacy?: boolean; queue?: Reveal[]; keys?: SavedKeys } | null {
+  const saved = load<{ ids: [string, string, string]; state: GameState; queue?: Reveal[]; keys?: SavedKeys } | null>(SAVE_KEY, null);
   if (saved && saved.state?.version === 2 && !saved.state.outcome) return saved;
   // A night saved under the v0.9 rules: convert it.
   const old = load<{ ids: [string, string, string]; state: unknown } | null>(LEGACY_SAVE_KEY, null);
@@ -701,7 +702,7 @@ function persist() {
     } catch {
       /* ignore */
     }
-  } else store(SAVE_KEY, { ids: [pick.location, pick.killer, heroineId], state: game, queue: cardQueue });
+  } else store(SAVE_KEY, { ids: [pick.location, pick.killer, heroineId], state: game, queue: cardQueue, keys: [handKeysTurn, [...handKeys]] });
   if (game.outcome && !recorded) {
     recorded = true;
     const stats = load<GameRecord[]>(STATS_KEY, []);
@@ -721,6 +722,10 @@ function continueGame() {
   game.fx = [];
   resetUi();
   cardQueue.push(...(saved.queue ?? [])); // cards flipped but not yet read come back
+  // Card number keys survive a reload too: a card never changes its number mid-turn.
+  handKeys.clear();
+  handKeysTurn = saved.keys?.[0] ?? '';
+  for (const [uid, k] of saved.keys?.[1] ?? []) handKeys.set(uid, k);
   // The end-of-turn summary starts at the last Killer phase, not at the top of the night.
   const lastTurn = game.log.map((x) => x.text).lastIndexOf(`${content.killer.name}'s turn.`);
   killerLogStart = lastTurn >= 0 ? lastTurn : game.log.length;
@@ -1098,7 +1103,7 @@ function renderKillerPanel(c: Content, s: GameState) {
       ${k.health === 0 && k.token !== null ? '<div class="bh-note">Down at 0: the next hit reveals {his} second-chance token. Blank = dead; a number = {he} gets up.</div>' : ''}
     </div>
     <div class="threat ${k.finale ? 'fin' : ''}">
-      <div class="th-next ${nextTxt === 'you' ? 'you' : ''}" title="${esc(beh.text)}"><span class="th-l">${k.finale ? 'Finale · ' : ''}Next {he} goes for</span><b>${esc(nextTxt)}</b><span class="th-w ${far <= 1 && kSeen ? 'bad' : ''}">${whereTxt}</span></div>
+      <div class="th-next ${nextTxt === 'you' ? 'you' : ''}" title="${esc(beh.text)}"><span class="th-l">${k.finale ? 'Finale · ' : ''}${kSeen && target === k.loc ? 'Next {he} strikes at' : 'Next {he} goes for'}</span><b>${esc(nextTxt)}</b><span class="th-w ${far <= 1 && kSeen ? 'bad' : ''}">${whereTxt}</span></div>
       <div class="th-stats"><span title="How far {he} moves each turn${g?.kind === 'stalk' ? ': as far as you walk' : ''}">move <b>${killerMoveValue(c, s)}</b></span><span title="Damage per attack">attack <b>${killerAttack(c, s)}</b></span><span title="Bloodlust: every kill feeds it">bloodlust <b>${k.bloodlust}</b></span>${k.stunned ? '<span class="good">stunned</span>' : ''}</div>
       ${g ? `<div class="th-gim gimmick ${g.kind}" title="${esc(g.text)}">${glyph(GIMMICK_GLYPH[g.kind] ?? 'eye')}<b>${esc(g.name)}</b><span>${gState}</span></div>` : ''}
       ${evChips ? `<div class="th-ev"><span>In play</span>${evChips}</div>` : ''}
@@ -1362,6 +1367,11 @@ function updateBottom() {
     <div class="st-row st-top"><span class="st-hp ${h.health <= 2 ? 'bad' : ''}" title="${esc(hpTitle)}">${sym('health')}<b>${h.health}</b><small>/${h.maxHealth}${h.token !== null ? '+?' : ''}</small><em>health</em></span><span class="st-nv ${h.nerve < 0 ? 'bad' : ''}" title="Nerve pays for cards. It resets each turn; discard a card for +1.">${sym('nerve')}<b>${h.nerve}</b><em>nerve</em></span></div>
     <div class="st-row st-hr" title="Horror ${h.horror}: every roll uses ${horrorDice(s)} dice before bonuses. Higher horror, fewer dice; calm cards lower it."><span class="${h.horror >= 4 ? 'bad' : ''}">${sym('horror')}<b>${h.horror}</b><em>horror</em></span><i class="st-to">→</i><span>${sym('dice')}<b>${horrorDice(s)}</b><em>dice</em></span></div>
     <div class="st-m">${track.map((d, i) => `<i class="${i <= h.horror && i > 0 ? 'on' : ''} ${i === h.horror ? 'cur' : ''}" title="Horror ${i}: ${d} dice"></i>`).join('')}</div>
+    ${(() => {
+      // Where the next die goes: the horror level that costs her one.
+      const at = track.findIndex((d, i) => i > h.horror && d < track[h.horror]);
+      return at > 0 ? `<div class="st-row dim st-thr">−1 die at horror ${at}</div>` : '';
+    })()}
     <div class="st-row dim"><span>${h.hand.length}/${HAND_LIMIT} cards</span><span>${s.discard.length} used</span></div>
     ${buffChips(s)}
   </div>`;
@@ -1714,7 +1724,7 @@ function drawOverlay() {
       const at = killerAttack(c, s);
       if (hurt > 0) chips.push(`<span class="chip-s bad">−${hurt} health</span>`);
       if (dead > 0) chips.push(`<span class="chip-s bad">${dead} survivor${dead > 1 ? 's' : ''} killed</span>`);
-      if (dh > 0) chips.push(`<span class="chip-s warn">horror +${dh} → ${horrorDice(s)} dice</span>`);
+      if (dh > 0) chips.push(`<span class="chip-s warn">horror +${dh}: now ${horrorDice(s)} dice a roll</span>`);
       if (dh < 0) chips.push(`<span class="chip-s good">horror ${dh}</span>`);
       if (db > 0) chips.push(`<span class="chip-s warn">bloodlust +${db}</span>`);
       if (mv !== ts.move || at !== ts.attack) chips.push(`<span class="chip-s warn">now move ${mv} · attack ${at}</span>`);
@@ -1992,6 +2002,9 @@ function showMapKey() {
     g?.kind === 'captives' ? `<tr><td><span class="badge captive">${glyph('lock')}1 held · 2 turns</span></td><td><b>Captives</b> in {his} lair: how many, and the turns before the next one dies. Reach the lair to free them.</td></tr>` : '',
   ].join('');
   modal(`<h2>Map key</h2><table class="keytable">
+    ${ruleTxt}
+    ${gTxt}
+    ${marks}
     <tr><td><span class="kpin you"></span></td><td><b>You</b>: the white pin with your name.</td></tr>
     <tr><td><span class="kpin him"></span></td><td><b>The killer</b>: the red pin. A red dashed line means {he} is <b>one step away</b>.</td></tr>
     <tr><td>${glyph('person')}</td><td><b>Survivors</b>: when you move, up to ${c ? escortCap(c) : 2} come with you (never into {his} location): the green tag under you counts them. Get them to an exit.</td></tr>
@@ -2002,9 +2015,6 @@ function showMapKey() {
     <tr><td><span class="minion">☠</span></td><td><b>Minions</b>: some killers bring help. They have their own health, move and attack. Survivors will follow you into their location, just not into {his}.</td></tr>
     <tr><td><span class="kring lair"></span></td><td><b>Red ring</b>: {his} lair.</td></tr>
     <tr><td><span class="kring reach"></span></td><td><b>Glowing gold</b>: where you can step while a move card is resolving.</td></tr>
-    ${marks}
-    ${ruleTxt}
-    ${gTxt}
   </table><p>Hover over (or tap) any location to see its panic table and everything else about it.</p>`);
 }
 
@@ -2064,7 +2074,9 @@ function inspectNode(id: string | null) {
   const top = n.y / 6.4;
   el.style.left = left > 60 ? '' : `calc(${left}% + 6%)`;
   el.style.right = left > 60 ? `calc(${100 - left}% + 6%)` : '';
-  el.style.top = `${Math.min(top, 62)}%`;
+  // Lower half: grow upward from the location, so a long card never runs off the map.
+  el.style.top = top > 50 ? '' : `${top}%`;
+  el.style.bottom = top > 50 ? `${100 - top}%` : '';
 }
 
 /** The goal banner on the map: what she's after right now, and a way to be shown. */
