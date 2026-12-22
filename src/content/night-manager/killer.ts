@@ -7,7 +7,7 @@ export const nightManager: KillerPack = {
   epithet: 'Mrs. Vera Haskell, who never lets a guest check out',
   art: 'manager',
   pronoun: 'she',
-  health: 62,
+  health: 58,
   horror: 2,
   gimmick: {
     kind: 'captives',

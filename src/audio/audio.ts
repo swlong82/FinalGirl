@@ -6,7 +6,7 @@
 //   motif      – original slow minor music-box arpeggio with tape delay
 //   stingers   – one-shots for game events
 
-type Mood = { horror: number; finale: boolean; killerNear: boolean; dread?: boolean };
+type Mood = { horror: number; finale: boolean; killerNear: boolean; killerClose?: boolean; dread?: boolean };
 
 class AudioEngine {
   ctx?: AudioContext;
@@ -150,7 +150,7 @@ class AudioEngine {
     if (!ctx) return;
     const ahead = ctx.currentTime + 0.3;
     // heartbeat
-    if (this.mood.horror >= 2 || this.mood.killerNear || this.mood.finale) {
+    if (this.mood.horror >= 2 || this.mood.killerNear || this.mood.killerClose || this.mood.finale) {
       const bpm = 58 + this.mood.horror * 12 + (this.mood.killerNear ? 18 : 0) + (this.mood.finale ? 20 : 0);
       while (this.nextBeat < ahead) {
         const lvl = 0.25 + this.mood.horror * 0.06 + (this.mood.killerNear ? 0.15 : 0);
@@ -365,6 +365,14 @@ class AudioEngine {
     const t = ctx.currentTime + 0.01;
     this.thump(t, 0.12 + vol * 0.45);
     this.noiseBurst(t, 0.09, 260 + vol * 200, 1.2, 0.02 + vol * 0.05);
+  }
+
+  /** One heartbeat, on cue. */
+  beat(vol: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled) return;
+    this.thump(ctx.currentTime + 0.01, 0.25 + vol * 0.35);
+    this.thump(ctx.currentTime + 0.19, 0.16 + vol * 0.22);
   }
 
   /** Everything holds its breath for a moment: the music drops away and comes back. */

@@ -42,10 +42,12 @@ export const SETUP_SURVIVORS = 2; // survivors on each setup-card spot at the st
 export const UPKEEP_ARRIVALS = 1; // survivors who wander in every Upkeep, until the supply runs out
 export const ACT_TURNS = [6, 7]; // turns in Acts I and II; the Finale runs until one of them is dead
 export const BARS = [0.36, 0.55, 1.4]; // his health bar in each act, as a share of his printed health
-export const ACT_BLOODLUST = [0, 2, 4]; // bloodlust is at least this when the act begins
+export const ACT_BLOODLUST = [1, 2, 4]; // bloodlust is at least this when the act begins
 export const PILE_SIZE = 4;
 export const SEARCH_LOOK = 2; // items a Search shows her
 export const MAX_GUARD = 2; // leftover nerve that can soften a blow
+export const SIGHT = 1; // steps away she can still see him; past that she only hears him
+export const CLOSE = 2; // steps away his footsteps sound close
 export const ABILITY_AT = 3; // rescues that unlock her ability
 export const PERK_AT = [1, 4, 8, 12]; // rescues that let her pick an upgrade
 
@@ -70,7 +72,7 @@ export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
     nerve: 4,
     track: [5, 5, 4, 4, 3, 3, 3],
     lives: 3,
-    breath: 4,
+    breath: 6,
     breathHit: 22,
     actHeal: 4,
     killerHp: 1.2,
@@ -85,10 +87,10 @@ export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
     lives: 1,
     breath: 3,
     breathHit: 12,
-    actHeal: 2,
-    killerHp: 1,
+    actHeal: 4,
+    killerHp: 0.96,
     knock: [3, 3, 9],
-    attack: [0, 1, 1],
+    attack: [0, 0, 1],
   },
   nightmare: {
     label: 'Nightmare',
@@ -98,10 +100,10 @@ export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
     lives: 0,
     breath: 0,
     breathHit: 0,
-    actHeal: 1,
-    killerHp: 1,
+    actHeal: 3,
+    killerHp: 0.95,
     knock: [3, 3, 9],
-    attack: [0, 1, 1],
+    attack: [0, 0, 1],
   },
 };
 
@@ -282,17 +284,52 @@ export function haven(c: Content, s: GameState, node: NodeId) {
 /** The Corn: can she see him right now? */
 export function killerSeen(c: Content, s: GameState): boolean {
   if (s.killer.down || s.env.revealed === s.round) return true;
-  const d = () => distances(c, s.heroine.loc)[s.killer.loc] ?? 99;
-  if (twistDef(c, s)?.special === 'deepDark' && d() > 2) return false; // Lights Out: only from close by
-  if (c.location.rule.kind !== 'corn' || traits(c, s).cornSight || !hasTag(c, s.killer.loc, 'corn')) return true;
-  return d() <= 1;
+  return (distances(c, s.heroine.loc)[s.killer.loc] ?? 99) <= (traits(c, s).sight ?? SIGHT);
 }
-/** Where she believes he is: his location, or where she last saw him. */
+/** Where she last saw him while he's out of sight ('' once she has looked and he's gone), or where he is. */
 export function killerShownAt(c: Content, s: GameState): NodeId {
-  return killerSeen(c, s) ? s.killer.loc : s.env.seen ?? s.killer.loc;
+  return killerSeen(c, s) ? s.killer.loc : s.env.seen ?? '';
 }
-function updateSeen(c: Content, s: GameState) {
-  if (killerSeen(c, s)) s.env.seen = s.killer.loc;
+/** What she hears while he's out of sight: close, or far off. Undefined: the corn, or a Lights Out night, swallows his footsteps. */
+export function killerHeard(c: Content, s: GameState): 'close' | 'far' | undefined {
+  if (twistDef(c, s)?.special === 'deepDark' || (c.location.rule.kind === 'corn' && hasTag(c, s.killer.loc, 'corn'))) return undefined;
+  return (distances(c, s.heroine.loc)[s.killer.loc] ?? 99) <= CLOSE ? 'close' : 'far';
+}
+/** Her best guess at where he is: of the places he could be, the one nearest to where she last saw him. */
+export function killerGuess(c: Content, s: GameState): NodeId {
+  if (killerSeen(c, s)) return s.killer.loc;
+  const last = distances(c, s.env.seen || c.location.lair);
+  return [...(s.env.could ?? [])].sort((a, b) => (last[a] ?? 99) - (last[b] ?? 99) || a.localeCompare(b))[0] ?? c.location.lair;
+}
+/**
+ * What she knows about where he is. She sees him close by; otherwise each footstep she hears widens
+ * the places he could be, and how far off he sounds narrows them again, as does every step she takes.
+ */
+function updateSeen(c: Content, s: GameState, moved?: 'step' | 'jump') {
+  const e = s.env;
+  if (killerSeen(c, s)) {
+    e.seen = s.killer.loc;
+    e.could = [s.killer.loc];
+    return;
+  }
+  const all = c.location.nodes.map((n) => n.id);
+  const could = moved === 'jump' ? all : e.could ?? all;
+  if (moved === 'step') {
+    e.could = [...new Set(could.flatMap((n) => [n, ...neighbors(c, n)]))]; // she listens when he stops
+    return;
+  }
+  const d = distances(c, s.heroine.loc);
+  const near = traits(c, s).sight ?? SIGHT;
+  const heard = killerHeard(c, s);
+  const fits = (n: NodeId) => (d[n] ?? 99) > near && (heard === undefined || (d[n] ?? 99) <= CLOSE === (heard === 'close'));
+  e.could = could.filter(fits);
+  if (!e.could.length) e.could = all.filter(fits);
+  if (e.seen && (d[e.seen] ?? 99) <= near) e.seen = ''; // she can see he isn't there any more
+}
+/** Something gives him away: a scream, a tripwire, a barricade. */
+function givenAway(s: GameState, at: NodeId) {
+  s.env.seen = at;
+  s.env.could = [at];
 }
 
 /** The DJ's Set. */
@@ -423,7 +460,7 @@ export function newGame(c: Content, seed: number, difficulty: Difficulty = 'stan
       down: false,
       knocks: 0,
       knockedThisAct: false,
-      bloodlust: 0,
+      bloodlust: ACT_BLOODLUST[0],
       stunned: 0,
       finale: false,
       power: 'hidden',
@@ -493,7 +530,7 @@ export function newGame(c: Content, seed: number, difficulty: Difficulty = 'stan
   const dealt = shuffle(s, [...items.slice(0, room), ...lore]);
   s.spare = items.slice(room);
   searchNodes.forEach((n, i) => (s.piles[n] = { cards: dealt.filter((_, j) => j % searchNodes.length === i) }));
-  log(s, `The feature begins. ${c.heroine.name} is at ${nodeName(c, s.heroine.loc)}. ${c.killer.name} waits at ${nodeName(c, s.killer.loc)}.`, 'info');
+  log(s, `The feature begins. ${c.heroine.name} is at ${nodeName(c, s.heroine.loc)}. ${c.killer.name} is out there somewhere.`, 'info');
   for (const at of setup.npcs) placeVictims(c, s, at, SETUP_SURVIVORS);
   ruleSetup(c, s);
   s.eventDeck = shuffle(s, expand(c.location.events));
@@ -528,7 +565,7 @@ function twistSetup(c: Content, s: GameState) {
       for (const at of inner.slice(0, 3)) s.barricades[at] = 2;
       break;
     case 'oldWound':
-      k.health = Math.max(1, k.health - 3);
+      k.health = Math.max(1, k.health - 5);
       h.maxHealth -= 1;
       h.health = h.maxHealth;
       break;
@@ -798,6 +835,7 @@ function getUp(c: Content, s: GameState) {
   const k = s.killer;
   k.down = false;
   k.loc = c.location.lair;
+  givenAway(s, k.loc);
   k.maxHealth = barSize(c, s.difficulty, s.act, k.knocks);
   k.health = k.maxHealth;
   log(s, `${c.killer.revive.name.toUpperCase()}: ${c.killer.revive.text}`, 'killer');
@@ -996,6 +1034,7 @@ function capture(c: Content, s: GameState, at: NodeId, timer: number) {
   if (victim) s.specials = s.specials.filter((x) => x.id !== victim);
   else s.victims[at]--;
   (s.captives ??= []).push({ id: victim ?? undefined, timer, taken: s.round });
+  givenAway(s, at);
   const who = victim ? specialDef(c, victim).name : 'a survivor';
   log(s, `${c.killer.name} drags ${who} away from ${nodeName(c, at)} to ${nodeName(c, c.location.lair)}, alive. (${timer} turns to get there.)`, 'killer');
   s.fx.push({ t: 'env', text: 'Taken', src: 'killer', msg: `${who === 'a survivor' ? 'A survivor was' : `${who} was`} dragged off to ${nodeName(c, c.location.lair)}, alive. Get there in ${timer} turns to free them.` });
@@ -1038,6 +1077,7 @@ function eliminate(c: Content, s: GameState, at: NodeId, by = c.killer.name) {
   s.slain++;
   s.slainThisTurn++;
   s.fx.push({ t: 'victimSlain', at });
+  if (by === c.killer.name) givenAway(s, at); // the scream
   if (s.heroine.loc === at) pushFront(s, [{ op: 'horror', n: 1 }]);
   if (victim) {
     const d = specialDef(c, victim);
@@ -1306,7 +1346,10 @@ function tripSnare(c: Content, s: GameState, at: NodeId, who: string): boolean {
   const [sn] = s.snares.splice(i, 1);
   log(s, `${who} walks into her tripwire at ${nodeName(c, at)}.`, 'good');
   s.fx.push({ t: 'snare', at });
-  if (who === c.killer.name) hurtKiller(c, s, sn.n);
+  if (who === c.killer.name) {
+    givenAway(s, at);
+    hurtKiller(c, s, sn.n);
+  }
   return true;
 }
 
@@ -1432,6 +1475,7 @@ function killerStep(c: Content, s: GameState, to: NodeId) {
   }
   if ((s.barricades[to] ?? 0) > 0) {
     s.barricades[to]--;
+    givenAway(s, s.killer.loc);
     log(s, `${c.killer.name} batters the barricade at ${nodeName(c, to)}.`, 'killer');
     const bite = traits(c, s).rigged ?? 0;
     if (bite) {
@@ -1441,7 +1485,7 @@ function killerStep(c: Content, s: GameState, to: NodeId) {
     return false;
   }
   s.killer.loc = to;
-  updateSeen(c, s);
+  updateSeen(c, s, 'step');
   s.fx.push({ t: 'kstep', at: to, seen: killerSeen(c, s) });
   if (tripSnare(c, s, to, c.killer.name)) return false;
   return true;
@@ -1496,7 +1540,7 @@ function selectTarget(c: Content, s: GameState, who: 'npc' | 'heroine' | 'any', 
   if (who === 'npc') cands = npcs.length ? npcs : heroine;
   else if (who === 'heroine') cands = heroine.length ? heroine : npcs;
   else cands = [...new Set([...npcs, ...heroine])];
-  if (!cands.length) return from;
+  if (!cands.length) return h.hidden && actor === c.killer.name && !haven(c, s, h.loc) ? h.loc : from; // nobody else left: he searches for her
   const best = Math.min(...cands.map((n) => d[n] ?? 99));
   let tied = cands.filter((n) => (d[n] ?? 99) === best);
   if (tied.length > 1) {
@@ -1505,11 +1549,33 @@ function selectTarget(c: Content, s: GameState, who: 'npc' | 'heroine' | 'any', 
   }
   if (tied.length === 1) return tied[0];
   const chosen = tieOrder(c, s, tied, 'target')[0];
-  if (logTie) logTieBreak(s, `${actor} goes for ${chosen === h.loc ? 'her' : nodeName(c, chosen)}`);
+  if (logTie && (actor !== c.killer.name || killerSeen(c, s))) logTieBreak(s, `${actor} goes for ${chosen === h.loc ? 'her' : nodeName(c, chosen)}`);
   return chosen;
 }
 
-/** Where he is heading next (for the UI). */
+/** If he can get to her this turn, he comes for her, whoever else is closer. */
+export function inHisReach(c: Content, s: GameState, extra = 0): boolean {
+  if (s.killer.down || s.heroine.hidden || haven(c, s, s.heroine.loc)) return false;
+  return (enemyDistances(c, s, s.heroine.loc)[s.killer.loc] ?? 99) <= killerMoveValue(c, s) + extra;
+}
+const killerTarget = (c: Content, s: GameState, who: 'npc' | 'heroine' | 'any', logTie = true): NodeId => (inHisReach(c, s) ? s.heroine.loc : selectTarget(c, s, who, logTie));
+
+/** What she can tell about who he comes for next: a place, 'maybe' her, or undefined: somebody else. */
+export function foresee(c: Content, s: GameState): NodeId | 'maybe' | undefined {
+  const k = s.killer;
+  const h = s.heroine;
+  if (k.down || k.posed || k.lured || killerSeen(c, s)) return predictTarget(c, s);
+  if (haven(c, s, h.loc)) return undefined;
+  if (h.hidden) return npcNodes(s).length ? undefined : 'maybe';
+  if ((k.finale ? c.killer.finale.behavior : c.killer.behavior).effects.some((e) => e.op === 'target' && e.who === 'heroine')) return h.loc;
+  const d = enemyDistances(c, s, h.loc);
+  const mv = killerMoveValue(c, s);
+  const could = s.env.could ?? [];
+  const n = could.filter((x) => (d[x] ?? 99) <= mv).length;
+  return !n ? undefined : n === could.length ? h.loc : 'maybe';
+}
+
+/** Where he is heading next. */
 export function predictTarget(c: Content, s: GameState): NodeId {
   if (s.killer.down) return '';
   if (s.killer.posed) return s.killer.posed;
@@ -1517,7 +1583,7 @@ export function predictTarget(c: Content, s: GameState): NodeId {
   const beh = (s.killer.finale ? c.killer.finale.behavior : c.killer.behavior).effects;
   const t = beh.find((e) => e.op === 'target') as (Effect & { op: 'target' }) | undefined;
   const probe = structuredClone(s);
-  return selectTarget(c, probe, t?.who ?? 'any', false);
+  return killerTarget(c, probe, t?.who ?? 'any', false);
 }
 
 function exec(c: Content, s: GameState, e: Effect) {
@@ -1721,6 +1787,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         const out = neighbors(c, fire.id).filter((n) => !isExit(c, n)).sort()[0];
         if (out) {
           k.loc = out;
+          updateSeen(c, s, 'step');
           s.fx.push({ t: 'kstep', at: out, seen: killerSeen(c, s) });
           log(s, `${c.killer.name} backs out of the flames to ${nodeName(c, out)}.`, 'good');
         }
@@ -1765,7 +1832,7 @@ function exec(c: Content, s: GameState, e: Effect) {
     }
     case 'pose': {
       if (k.down) break;
-      const at = selectTarget(c, s, e.who);
+      const at = killerTarget(c, s, e.who);
       k.posed = at;
       log(s, `A mannequin now stands at ${nodeName(c, at)}, arranged just so. That is where {he} will strike next.`, 'killer');
       s.fx.push({ t: 'env', text: 'Posed', src: 'killer', msg: `A mannequin now stands at ${nodeName(c, at)}. {He} strikes there next turn.` });
@@ -1785,6 +1852,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         } else {
           const dest = haven(c, s, to) ? neighbors(c, to).filter((n) => !haven(c, s, n)).sort()[0] ?? k.loc : to;
           k.loc = dest;
+          givenAway(s, dest); // everyone knows where the mannequin stood
           updateSeen(c, s);
           s.fx.push({ t: 'kstep', at: dest, seen: killerSeen(c, s), jump: true });
           if (tripSnare(c, s, dest, c.killer.name)) break;
@@ -1865,7 +1933,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       knockOverPose(c, s);
       killerWalk(c, s, e.toward === 'heroine' ? h.loc : e.toward === 'lair' ? c.location.lair : e.toward, e.steps);
       if (k.down) break;
-      log(s, killerSeen(c, s) ? `${c.killer.name} moves to ${nodeName(c, k.loc)}.` : `Something moves through the corn. She can’t see where.`, 'killer');
+      log(s, killerSeen(c, s) ? `${c.killer.name} moves to ${nodeName(c, k.loc)}.` : 'Something moves, out of sight.', 'killer');
       if (k.loc === h.loc) s.fx.push({ t: 'killerAppears' });
       break;
     }
@@ -1878,11 +1946,11 @@ function exec(c: Content, s: GameState, e: Effect) {
       else if (to === 'random') to = pick(s, c.location.nodes.map((n) => n.id).filter((id) => !isExit(c, id) && !haven(c, s, id)));
       if (haven(c, s, to)) to = neighbors(c, to).filter((n) => !haven(c, s, n) && !isExit(c, n)).sort()[0] ?? k.loc;
       k.loc = to;
-      updateSeen(c, s);
+      updateSeen(c, s, 'jump');
       s.fx.push({ t: 'kstep', at: to, seen: killerSeen(c, s), jump: true });
       tripSnare(c, s, to, c.killer.name);
       if (k.down) break;
-      log(s, killerSeen(c, s) ? `${c.killer.name} vanishes… and is now at ${nodeName(c, to)}.` : `${c.killer.name} vanishes into the corn.`, 'killer');
+      log(s, killerSeen(c, s) ? `${c.killer.name} vanishes… and is now at ${nodeName(c, to)}.` : `${c.killer.name} vanishes into the dark.`, 'killer');
       if (k.loc === h.loc) s.fx.push({ t: 'killerAppears' });
       break;
     }
@@ -1891,7 +1959,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         k.target = k.lured;
         log(s, `${c.killer.name} heads for the ringing at ${nodeName(c, k.lured)}.`, 'killer');
         k.lured = undefined;
-      } else k.target = selectTarget(c, s, e.who);
+      } else k.target = killerTarget(c, s, e.who);
       break;
     }
     case 'hunt': {
@@ -1901,7 +1969,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       // Each movement point either takes a step or knocks 1 off a barricade.
       killerWalk(c, s, target, steps);
       if (k.down) break;
-      if (k.loc !== start) log(s, killerSeen(c, s) ? `${c.killer.name} prowls to ${nodeName(c, k.loc)}.` : 'The corn rustles. {He} has moved, somewhere out of sight.', 'killer');
+      if (k.loc !== start) log(s, killerSeen(c, s) ? `${c.killer.name} prowls to ${nodeName(c, k.loc)}.` : 'Footsteps, somewhere out of sight.', 'killer');
       const tg = gimmick(c, 'traps');
       if (tg && k.loc !== start) placeTrap(c, s, start, tg.max);
       if (k.loc === h.loc && start !== h.loc && !h.hidden) {
@@ -2109,7 +2177,7 @@ export function findNeed(c: Content, s: GameState): number {
   return easier + (traits(c, s).hideDice ?? 0) + mod(c, s, 'hideDice') + (s.env.dark ? 1 : 0) + (song(c, s) === 1 ? 1 : 0) + (c.location.rule.kind === 'corn' && hasTag(c, s.heroine.loc, 'corn') ? 1 : 0);
 }
 
-/** What leftover nerve and upgrades take off the next blow. */
+/** What leftover nerve and upgrades take off the next blow. His blows always land for at least 1: only a card stops one cold. */
 export function guardNow(c: Content, s: GameState): { nerve: number; always: number } {
   const t = traits(c, s);
   return { nerve: Math.max(0, Math.min(MAX_GUARD, s.heroine.nerve)), always: (t.guard ?? 0) + (s.heroine.attacked ? t.attackGuard ?? 0 : 0) + (npcAt(s, s.heroine.loc) > 0 ? t.crowdGuard ?? 0 : 0) };
@@ -2119,8 +2187,9 @@ export function guardNow(c: Content, s: GameState): { nerve: number; always: num
 function startAttack(c: Content, s: GameState, dmg: number, by: number | undefined, actor: string) {
   const h = s.heroine;
   const g = guardNow(c, s);
-  const always = Math.min(dmg, g.always);
-  const nerve = Math.min(dmg - always, g.nerve);
+  const most = by === undefined ? dmg - 1 : dmg;
+  const always = Math.min(most, g.always);
+  const nerve = Math.min(most - always, g.nerve);
   h.nerve -= nerve;
   const left = dmg - always - nerve;
   log(s, `${actor} attacks her (${dmg} damage).`, 'killer');

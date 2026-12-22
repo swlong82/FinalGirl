@@ -1,7 +1,7 @@
 // What the game teaches, one line at a time. There are no pop-ups: the voice line above the
 // buttons says the lesson the first time its moment comes, and the next good tap glows.
 // A lesson is spent once the player has acted on it. 22 words or fewer (a test checks).
-import { canReach, gimmick, isSearch, killerSeen, npcAt, ruleAction, hasTag, PERK_AT } from '../engine/rules';
+import { canReach, gimmick, isSearch, inHisReach, killerHeard, killerSeen, npcAt, ruleAction, hasTag, PERK_AT } from '../engine/rules';
 import type { Action, Content, GameState } from '../engine/types';
 
 export interface Lesson {
@@ -30,8 +30,10 @@ export const LESSONS: Lesson[] = [
   { id: 'walk', about: 'step', text: 'Tap a glowing place to walk there. The tag on it shows what the step costs.', when: (_c, s) => calm(s) && s.round <= 2 },
   { id: 'follow', about: 'step', text: 'They’re with you now. Walk to a green EXIT and they’re saved.', when: (_c, s) => calm(s) && npcAt(s, s.heroine.loc) > 0 && s.killer.loc !== s.heroine.loc },
   { id: 'search', about: 'search', text: 'You can search here. A weapon makes every Hit stronger.', when: (c, s) => calm(s) && isSearch(c, s.heroine.loc) && !s.heroine.searched && s.heroine.nerve > 0 },
-  { id: 'end', text: 'Nerve you don’t spend protects you: each one left blocks 1 damage.', when: (_c, s) => calm(s) && s.heroine.nerve === 1 },
+  { id: 'end', text: 'Nerve you don’t spend softens {his} hit, 1 each. Only a card like Dodge stops it.', when: (_c, s) => calm(s) && s.heroine.nerve === 1 },
   { id: 'cards', text: 'Cards at the bottom are one-time tricks. They do exactly what they say.', when: (_c, s) => calm(s) && s.round === 2 },
+  { id: 'reach', text: 'If {he} can reach you, {he} comes for you. Get further away, or be ready.', when: (c, s) => calm(s) && !s.killer.down && s.round >= 2 && inHisReach(c, s) },
+  { id: 'unseen', text: 'You only see {him} next door. Red rings: where the footsteps could be.', when: (c, s) => calm(s) && !s.killer.down && !killerSeen(c, s) && killerHeard(c, s) === 'close' },
   { id: 'hit', about: 'hit', text: '{He}’s in reach. Hit {him} once a turn, and empty {his} bar to knock {him} down.', when: (c, s) => calm(s) && canReach(c, s) },
   { id: 'saved', text: `Saving people makes you stronger: ${PERK_AT.slice(0, 3).join(', ')} saved, and you pick an upgrade.`, when: (_c, s) => calm(s) && s.saved > 0 },
   { id: 'horror', text: 'The eye is horror. The higher it climbs, the fewer dice you roll.', when: (_c, s) => calm(s) && s.heroine.horror >= 4 },
@@ -48,7 +50,7 @@ export const LESSONS: Lesson[] = [
   { id: 'rule-shutters', mechanic: true, text: 'Red and blue shutters take turns coming down. They stop you, never {him}.', when: (c, s) => at(c, s, 'shutters') && s.round >= 2 },
   { id: 'rule-bus', mechanic: true, text: 'The bus stops every 3rd turn. Bring people to the shelter and it takes them.', when: (c, s) => at(c, s, 'bus') && s.round >= 2 },
   { id: 'rule-dj', mechanic: true, text: 'A new song every turn. The chip at the top says what it does.', when: (c, s) => at(c, s, 'dj') && s.round >= 2 },
-  { id: 'rule-corn', mechanic: true, text: '{He}’s in the corn: the faded pin is where you last saw {him}.', when: (c, s) => at(c, s, 'corn') && !killerSeen(c, s) },
+  { id: 'rule-corn', mechanic: true, text: '{He}’s in the corn, and you can’t hear {him}. The Grain Silo shows you where.', when: (c, s) => at(c, s, 'corn') && !killerSeen(c, s) },
   // ── This killer's mechanic ──
   { id: 'gim-traps', mechanic: true, text: '{He} leaves traps where {he} walks. Go around them, or lose 1 health.', when: (c, s) => calm(s) && !!gimmick(c, 'traps') && (s.traps?.length ?? 0) > 0 },
   { id: 'gim-pose', mechanic: true, text: 'The mannequin marks where {he} strikes next. Don’t be there.', when: (_c, s) => calm(s) && !!s.killer.posed },

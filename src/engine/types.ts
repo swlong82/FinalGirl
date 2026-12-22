@@ -247,7 +247,7 @@ export interface Traits {
   coldImmune?: boolean;
   trapSense?: boolean; // traps never hurt her
   gateKeys?: boolean; // shutters never stop her or the survivors with her
-  cornSight?: boolean; // the corn never hides him
+  sight?: number; // she sees him from this many steps away (everyone: 1)
   // fighting
   attackDice?: number;
   hitBonus?: number; // the basic Hit deals +n
@@ -561,7 +561,8 @@ export interface GameState {
     gate?: number; // Security Shutters: which set is down (index into rule.gates)
     bus?: boolean; // The Last Bus: the bus is waiting this turn
     song?: number; // The DJ's Set: 0 fast, 1 couples skate, 2 strobe
-    seen?: NodeId; // The Corn: where she last saw him
+    seen?: NodeId; // where she last saw him; '' once she knows he has moved on
+    could?: NodeId[]; // the places he could be, from what she has seen and heard
     revealed?: number; // The Corn: the turn she looked out (she sees him all that turn)
     ruleTurn?: number; // the turn she last used the location's action
   };

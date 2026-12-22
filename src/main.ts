@@ -8,7 +8,7 @@ import { audio } from './audio/audio';
 import { heroinePortrait, heroineToken, icon, killerPortrait, mapBackdrop, pip, victimIcon } from './art/art';
 import { eventStill, itemIcon, posterFrame } from './art/scenes';
 import { startParticles } from './ui/particles';
-import { currentGoal, think } from './engine/bot';
+import { barLeft, currentGoal, think } from './engine/bot';
 import { glyph } from './ui/glyphs';
 import { dueLesson, LESSONS } from './ui/lessons';
 import { describeEffects, modText } from './ui/text';
@@ -45,6 +45,7 @@ import {
   itemDef,
   killerAttack,
   killerMoveValue,
+  killerHeard,
   killerSeen,
   killerShownAt,
   legalActions,
@@ -57,7 +58,7 @@ import {
   panicTable,
   PERK_AT,
   perkDef,
-  predictTarget,
+  foresee,
   rangeTo,
   rating,
   ruleAction,
@@ -638,7 +639,7 @@ function buildBoard() {
     <div class="ring danger-ring" id="ring-k"></div>
     ${loc.nodes
       .map(
-        (n) => `<button class="node ${n.exit ? 'exit' : ''} ${n.id === loc.lair ? 'lair' : ''} ${n.x < 140 ? 'edge-l' : n.x > 860 ? 'edge-r' : ''}" data-node="${n.id}" style="left:${n.x / 10}%;top:${n.y / 6.4}%" title="${esc(n.name)} — ${esc(n.flavor)}">
+        (n) => `<button class="node ${n.exit ? 'exit' : ''} ${n.id === loc.lair ? 'lair' : ''} ${n.x < 260 ? 'left' : ''} ${n.x < 140 ? 'edge-l' : n.x > 860 ? 'edge-r' : ''}" data-node="${n.id}" style="left:${n.x / 10}%;top:${n.y / 6.4}%" title="${esc(n.name)} — ${esc(n.flavor)}">
         <div class="disc">${icon(n.icon)}<div class="badges"></div><span class="step-cost" hidden></span></div>
         <div class="label">${esc(n.name)}</div>
         <div class="vics"></div>
@@ -669,13 +670,14 @@ function updateGame() {
   const h = s.heroine;
   const k = s.killer;
   const kAt = killerShownAt(c, s);
-  const dk = k.down ? 9 : kAt === h.loc ? 0 : (distances(c, h.loc)[kAt] ?? 9);
+  const heard = killerHeard(c, s);
+  const dk = k.down ? 9 : killerSeen(c, s) ? (distances(c, h.loc)[kAt] ?? 9) : heard === 'close' ? 2 : 9;
   setMood(h.horror, k.finale, dk <= 1);
   // The board reacts: the dark closes in as he nears, colour drains with her wounds.
   const root = document.documentElement.style;
   root.setProperty('--near', String(dk === 0 ? 1 : dk === 1 ? 0.8 : dk === 2 ? 0.45 : 0));
   root.setProperty('--sat', (1 - 0.6 * (1 - Math.max(0, h.health) / Math.max(1, h.maxHealth))).toFixed(2));
-  audio.setMood({ horror: h.horror, finale: k.finale, killerNear: dk <= 1, dread: s.act === 2 && s.terrorDeck.length <= 2 });
+  audio.setMood({ horror: h.horror, finale: k.finale, killerNear: dk <= 1, killerClose: dk === 2, dread: s.act === 2 && s.terrorDeck.length <= 2 });
   if (document.querySelector('#board .bd')?.getAttribute('data-act') !== String(s.act)) {
     const bd = document.querySelector('#board .bd')!;
     bd.setAttribute('data-act', String(s.act));
@@ -720,7 +722,7 @@ function ruleChip(c: Content, s: GameState): string {
     const p = r.period ?? 3;
     [state, hot] = s.env.bus ? ['HERE NOW', true] : [wait((p - (s.round % p)) % p || p), false];
   } else if (r.kind === 'dj') state = `${SONGS[song(c, s) ?? 0].name}: ${SONGS[song(c, s) ?? 0].short}`;
-  else if (r.kind === 'corn') [state, hot] = killerSeen(c, s) ? ['{he}’s in sight', false] : ['{he}’s hidden', true];
+  else if (r.kind === 'corn') [state, hot] = killerSeen(c, s) || killerHeard(c, s) ? ['', false] : ['no footsteps', true];
   else if (r.kind === 'intermission') {
     const p = r.period ?? 5;
     const n = Math.ceil(s.round / p) * p - s.round;
@@ -769,11 +771,12 @@ function renderKillerPanel(c: Content, s: GameState) {
   const h = s.heroine;
   const beh = k.finale ? c.killer.finale.behavior : c.killer.behavior;
   const seen = killerSeen(c, s);
-  const target = predictTarget(c, s);
-  const next = k.down ? '' : !seen && !k.posed ? '?' : target === h.loc ? 'you' : nodeName(c, target);
+  const target = foresee(c, s);
+  const next = k.down ? '' : target === undefined ? 'someone else' : target === 'maybe' ? 'maybe you' : target === h.loc ? 'you' : nodeName(c, target);
   const kAt = killerShownAt(c, s);
-  const far = k.down ? 9 : kAt === h.loc ? 0 : distances(c, h.loc)[kAt] ?? 9;
-  const where = k.down ? 'One quiet turn. Then {he} gets back up.' : !seen ? `Out of sight. Last seen: ${s.env.seen ? esc(nodeName(c, s.env.seen)) : '?'}` : far === 0 ? '{He}’s here with you' : `{He}’s at ${esc(nodeName(c, kAt))}, ${plural(far, 'step')} away`;
+  const heard = killerHeard(c, s);
+  const far = k.down ? 9 : seen ? distances(c, h.loc)[kAt] ?? 9 : heard === 'close' ? 1 : 9;
+  const where = k.down ? 'One quiet turn. Then {he} gets back up.' : !seen ? `${heard === 'close' ? '<b>Footsteps, close.</b>' : heard ? 'Footsteps, far off.' : 'Out of sight, and not a sound.'}${s.env.seen ? ` Last seen: ${esc(nodeName(c, s.env.seen))}.` : ''}` : far === 0 ? '{He}’s here with you' : `{He}’s at ${esc(nodeName(c, kAt))}, ${plural(far, 'step')} away`;
   const g = c.killer.gimmick;
   let gState = '';
   if (g?.kind === 'traps') gState = `${s.traps?.length ?? 0} set`;
@@ -787,20 +790,20 @@ function renderKillerPanel(c: Content, s: GameState) {
   const lv = bloodlustLevel(c, s);
   const sec = (title: string, text: string) => `<p><b>${title}</b> ${text}</p>`;
   const events = s.events.map((id) => `<i title="${esc(eventDef(c, id).text)}">${esc(eventDef(c, id).name)}: ${esc(Object.entries(eventDef(c, id).ongoing ?? {}).map(([key, n]) => modText(key as never, n as number)).join(', ') || describeEffects(c, eventDef(c, id).upkeep ?? []))}</i>`).join('');
-  document.getElementById('sum-k')!.innerHTML = `<b>${esc(short(c.killer.name))}</b>${k.down ? '<span>down, for now</span>' : `<span>${sym('health')}${k.health}/${k.maxHealth}${shield ? `+${shield}` : ''}</span><span>hits ${killerAttack(c, s)}</span><span>next: ${esc(next)}</span>`}<i>${sideOpen.right ? 'hide' : 'show'}</i>`;
+  document.getElementById('sum-k')!.innerHTML = `<b>${esc(short(c.killer.name))}</b>${k.down ? '<span>down, for now</span>' : `<span>${sym('health')}${k.health}/${k.maxHealth}${shield ? `+${shield}` : ''}</span><span>hits ${killerAttack(c, s)}</span><span>next: ${esc(target === undefined ? 'not you' : next)}</span>`}<i>${sideOpen.right ? 'hide' : 'show'}</i>`;
   document.getElementById('killer-panel')!.innerHTML = `<div class="pane dark">
     <header class="p-id">${killerPortrait({ finale: k.finale, art: c.killer.art })}
       <div><div class="p-name">${esc(c.killer.name)}</div><div class="p-role">${esc(c.killer.epithet)}</div></div></header>
     <div class="boss ${k.down ? 'down' : ''}"><div class="boss-t"><span>${k.down ? 'Down' : s.act === 3 ? 'For keeps' : 'Knock {him} down'}</span><b>${k.down ? '' : `${k.health}/${k.maxHealth}`}${shield ? ` <em>+${shield} shield</em>` : ''}</b></div><div class="boss-bar"><i style="width:${(k.down ? 0 : k.health / k.maxHealth) * 100}%"></i>${shield ? `<u style="width:${Math.min(100, (shield / k.maxHealth) * 100)}%"></u>` : ''}</div></div>
     ${k.down ? '' : `<div class="threat ${k.finale ? 'fin' : ''}">
-      <div class="th-next ${next === 'you' ? 'you' : ''}" title="${esc(beh.text)}"><span class="th-l">${seen && target === k.loc ? 'Next {he} strikes at' : 'Next {he} goes for'}</span><b>${esc(next)}</b></div>
+      <div class="th-next ${target === h.loc || target === 'maybe' ? 'you' : ''}" title="${esc(beh.text)}"><span class="th-l">${seen && target === k.loc ? 'Next {he} strikes at' : 'Next {he} goes for'}</span><b>${esc(next)}</b></div>
       <div class="th-stats"><span title="Damage per attack">hits for <b>${killerAttack(c, s)}</b></span><span title="Steps per turn">moves <b>${killerMoveValue(c, s)}</b></span>${k.stunned ? '<span class="good">stunned</span>' : ''}</div>
     </div>`}
     <div class="th-w ${far <= 1 ? 'bad' : ''}">${where}</div>
     ${g ? `<div class="th-gim gimmick ${g.kind}" title="${esc(g.text)}">${glyph(GIMMICK_GLYPH[g.kind])}<b>${esc(g.name)}</b><span>${esc(gState)}</span></div>` : ''}
     ${events ? `<div class="th-ev">${events}</div>` : ''}
     <details class="k-more" ${kMoreOpen ? 'open' : ''}><summary>How {he} works</summary>
-      ${sec('Every turn.', esc(beh.text))}
+      ${sec('Every turn.', `${esc(beh.text)}${k.finale ? '' : ` But if {he} can reach you (${plural(killerMoveValue(c, s), 'step')}), {he} comes for you.`}`)}
       ${g ? sec(`${esc(g.name)}.`, esc(g.text)) : ''}
       ${k.power !== 'hidden' ? sec(`${esc(c.killer.power.name)}.`, k.power === 'active' ? esc(c.killer.power.text) : 'Broken.') : sec('Act Two.', '{He}’ll show you what {he} can really do.')}
       ${sec(`Bloodlust ${k.bloodlust}.`, `Rises with every kill, and every time {he} gets back up. Now: hits ${lv.attack}, moves ${lv.move}${k.finale ? ', and it rises every turn' : ''}.`)}
@@ -848,6 +851,8 @@ function updateBoard(c: Content, s: GameState) {
     on('exit-shut', isExit(c, id) && !exitOpen(c, s, id));
     on('trapped', !!s.traps?.includes(id));
     on('posed', k.posed === id);
+    const maybe = !k.down && !seen && (killerHeard(c, s) === 'close' || (killerHeard(c, s) === 'far' && (s.env.could?.length ?? 9) <= 5)) && !!s.env.could?.includes(id);
+    on('maybe', maybe);
     on('kflick', !k.down && seen && (id === kAt || neighbors(c, kAt).includes(id)) && id !== h.loc);
     const b: string[] = [];
     const left = s.piles[id]?.cards.length ?? 0;
@@ -868,7 +873,7 @@ function updateBoard(c: Content, s: GameState) {
     if (rk === 'shutters' && hasTag(c, id, 'switch')) b.push(badge('env', 'Swap the shutters from here', glyph('lock')));
     if (rk === 'bus' && hasTag(c, id, 'bus')) b.push(badge(`env ${s.env.bus ? 'ringing' : ''}`, s.env.bus ? 'The bus leaves when you end your turn' : 'The bus stops here every 3rd turn', glyph('bus')));
     if (rk === 'dj' && hasTag(c, id, 'booth')) b.push(badge('env', 'Skip the song from here', glyph('music')));
-    if (rk === 'corn' && hasTag(c, id, 'corn')) b.push(badge('env corn', 'Corn: you can’t see {him} in here from afar', glyph('corn')));
+    if (rk === 'corn' && hasTag(c, id, 'corn')) b.push(badge('env corn', 'Corn: you can’t hear {him} in here', glyph('corn')));
     if (rk === 'corn' && hasTag(c, id, 'lookout')) b.push(badge('env', 'Look out over the maze from here', glyph('eye')));
     if (s.traps?.includes(id)) b.push(badge('trap', 'A steel trap: 1 damage if you step in', glyph('trap')));
     if (k.posed === id) b.push(badge('posed', '{He} strikes here next turn', `${glyph('mannequin')}next`));
@@ -905,7 +910,7 @@ function updateBoard(c: Content, s: GameState) {
   const pos = (id: string) => c.location.nodes.find((n) => n.id === id) ?? c.location.nodes.find((n) => n.id === c.location.lair)!;
   const hp = pos(h.loc);
   const kp = pos(kAt);
-  const same = !k.down && h.loc === kAt;
+  const same = !k.down && seen && h.loc === kAt;
   const th = document.getElementById('tok-h')!;
   th.style.left = `${hp.x / 10 - (same ? 3.4 : 0)}%`;
   th.style.top = `${hp.y / 6.4 - 8.5}%`;
@@ -920,7 +925,8 @@ function updateBoard(c: Content, s: GameState) {
   const tk = document.getElementById('tok-k')!;
   tk.style.left = `${kp.x / 10 + (same ? 3.4 : 0)}%`;
   tk.style.top = `${kp.y / 6.4 - 9}%`;
-  tk.classList.toggle('gone', k.down);
+  tk.classList.toggle('gone', k.down || !kAt);
+  tk.classList.remove('slip');
   tk.classList.toggle('stunned', k.stunned > 0);
   tk.classList.toggle('ghost', !seen);
   tk.classList.toggle('finale', k.finale);
@@ -936,7 +942,7 @@ function updateBoard(c: Content, s: GameState) {
   rkEl.style.left = `${kp.x / 10}%`;
   rkEl.style.top = `${kp.y / 6.4}%`;
   rkEl.classList.toggle('same', same);
-  rkEl.classList.toggle('gone', k.down);
+  rkEl.classList.toggle('gone', k.down || !seen);
   const thr = document.getElementById('threat') as unknown as SVGLineElement;
   for (const [a, v] of [['x1', hp.x], ['y1', hp.y], ['x2', kp.x], ['y2', kp.y]] as const) thr.setAttribute(a, String(v));
   thr.classList.toggle('on', !k.down && !same && seen && neighbors(c, h.loc).includes(kAt));
@@ -983,7 +989,7 @@ function updateDeck(c: Content, s: GameState) {
   ].join('');
   const cards = h.hand.map((x, i) => trickCard(c, s, actionDef(c, x.id), `data-card="${x.uid}"`, { chk: check(c, s, { type: 'playCard', uid: x.uid }), key: i + 1 })).join('');
   const g = guardNow(c, s);
-  const block = g.nerve + g.always;
+  const block = Math.min(g.nerve + g.always, Math.max(1, killerAttack(c, s) - 1)); // a blow always lands for 1
   const can = check(c, s, { type: 'endTurn' }).ok;
   const rose = lastHorror !== null && h.horror > lastHorror;
   const fell = lastHorror !== null && h.horror < lastHorror;
@@ -1181,7 +1187,7 @@ function turnSummary(c: Content, s: GameState): { head: string; where: string; c
   if (dm > 0) chips.push(chip('warn', `+${dm} ${esc(dm > 1 ? c.killer.minions!.plural : c.killer.minions!.name.replace(/^(A|An) /, ''))}`));
   const kAt = killerShownAt(c, s);
   const far = kAt === h.loc ? 0 : distances(c, h.loc)[kAt] ?? 9;
-  const where = k.down ? '' : !killerSeen(c, s) ? `{He}’s out of sight.` : far === 0 ? '<b class="bad">{He}’s right here with you.</b>' : `{He}’s at ${esc(nodeName(c, kAt))}, ${plural(far, 'step')} away.`;
+  const where = k.down ? '' : !killerSeen(c, s) ? (killerHeard(c, s) === 'close' ? '<b class="bad">Footsteps, close.</b>' : '{He}’s out of sight.') : far === 0 ? '<b class="bad">{He}’s right here with you.</b>' : `{He}’s at ${esc(nodeName(c, kAt))}, ${plural(far, 'step')} away.`;
   const seen = new Map<string, string>();
   for (const l of lines) if (!/'s turn\.$|^TERROR|^── /.test(l.text)) seen.set(l.text, l.tone ?? '');
   return { head: head.join(' '), where, chips: chips.join(''), log: [...seen].map(([t, tone]) => `<li class="${tone}">${esc(t)}</li>`).join('') };
@@ -1218,7 +1224,7 @@ function drawEnding(c: Content, s: GameState) {
   const tip = s.heroine.items.every((i) => !itemDef(c, i.id).damage) ? 'Find a weapon early: it adds to every Hit, all night.'
     : s.saved < 4 ? 'Saving people is how you get stronger: 4 saved is your second upgrade.'
     : s.heroine.horror >= 5 ? 'High horror means fewer dice. Deep Breath, and saving a Push for when it counts, keep it down.'
-    : 'Keep some nerve or a Dodge for {his} turn: every nerve left over blocks 1.';
+    : 'Keep a Dodge for {his} turn. Nerve left over only softens the blow.';
   const fams: Record<string, number> = {};
   for (const id of s.heroine.perks) fams[perkDef(c, id).family] = (fams[perkDef(c, id).family] ?? 0) + 1;
   const build = Object.entries(fams).sort((a, b) => b[1] - a[1])[0]?.[0] as PerkFamily | undefined;
@@ -1275,16 +1281,21 @@ function act(a: Action) {
   if (a.type === 'step' && prev.phase === 'action') history.push(prev);
   else history = [];
   inspectNode(null);
-  if (next.lastRoll && next.lastRoll.id !== prev.lastRoll?.id && next.pending?.kind !== 'roll') showRoll(next);
   persist(); // before anything is drawn: the ending counts this night too
-  if (!runFx(next, a.type === 'endTurn')) updateGame();
+  const rolled = !!next.lastRoll && next.lastRoll.id !== prev.lastRoll?.id && next.pending?.kind !== 'roll';
+  const show = () => {
+    if (rolled) showRoll(next);
+    if (!runFx(next, a.type === 'endTurn')) updateGame();
+  };
+  if (rolled && prev.phase === 'action' && everythingOnIt(prev, next)) void slowRoll(next.lastRoll!.dice, next.lastRoll!.converted).then(show);
+  else show();
   if (found.length) toast(`${glyph('pack')} Found <b>${esc(found.map((id) => itemDef(c, id).name).join(', '))}</b>`, 2600);
 }
 
 /** Only steps can be taken back, and only while nothing was rolled, drawn or offered since. */
 function canUndo(): boolean {
   const prev = history[history.length - 1];
-  return !!game && !!prev && game.phase === 'action' && !game.pending && prev.rng === game.rng && prev.saved === game.saved && prev.heroine.health === game.heroine.health;
+  return !!game && !!prev && game.phase === 'action' && !game.pending && prev.rng === game.rng && prev.saved === game.saved && prev.heroine.health === game.heroine.health && killerSeen(content!, prev) === killerSeen(content!, game);
 }
 function undo() {
   if (!canUndo() || playing) return;
@@ -1336,6 +1347,61 @@ let playing = false; // a replay is running: overlays, input and board updates w
 let playFast = false; // a click (or reduced motion) skips to the end
 const PLAY_EVENTS = new Set<Fx['t']>(['kstep', 'kstrike', 'nearMiss', 'snare', 'victimSlain']);
 
+const beats = new Set<() => void>();
+/** A pause in a replay. A tap ends it at once. */
+function beat(ms: number): Promise<void> {
+  if (playFast) return Promise.resolve();
+  return new Promise((r) => {
+    const done = () => {
+      clearTimeout(id);
+      beats.delete(done);
+      r();
+    };
+    const id = window.setTimeout(done, ms);
+    beats.add(done);
+  });
+}
+function skipPlay() {
+  playFast = true;
+  for (const done of [...beats]) done();
+}
+
+/** A roll that could put him down, or that she may not live to take again. */
+function everythingOnIt(prev: GameState, next: GameState): boolean {
+  if (reducedMotion.matches || prev.killer.down || rangeTo(content!, prev) > 0) return false;
+  const hit = next.fx.find((f) => f.t === 'damage');
+  const total = hit?.t === 'damage' ? hit.parts.reduce((n, [, v]) => n + v, 0) : 0;
+  const best = total + next.lastRoll!.dice.length - next.lastRoll!.successes;
+  const alone = npcAt(prev, prev.heroine.loc) === 0;
+  return barLeft(prev) <= best || (alone && prev.heroine.health <= killerAttack(content!, prev));
+}
+/** The dice turn over one at a time, a heartbeat each. */
+async function slowRoll(dice: number[], converted: number[]) {
+  playing = true;
+  playFast = false;
+  document.body.classList.add('playing', 'hush');
+  document.querySelector('.roll-line')?.remove();
+  const el = document.createElement('div');
+  el.className = 'roll-line slow';
+  el.innerHTML = `<span class="rl-dice">${dice.map(() => '<i class="face-down">?</i>').join('')}</span>`;
+  document.body.appendChild(el);
+  audio.duck(0.4 * dice.length + 0.6);
+  try {
+    await beat(350);
+    for (const [i, v] of dice.entries()) {
+      const die = el.querySelectorAll('i')[i];
+      die.className = v >= 5 || converted.includes(i) ? 'hit' : '';
+      die.textContent = String(v);
+      audio.beat(0.5 + i * 0.12);
+      await beat(420);
+    }
+  } finally {
+    el.remove();
+    playing = false;
+    document.body.classList.remove('playing', 'hush');
+  }
+}
+
 /** Play this batch of effects. Returns true when a replay took over (it updates the game when done). */
 function runFx(s: GameState, hisTurn = false): boolean {
   // His turn always plays out on the board (a breath, his moves, the kills, a hold), even when he
@@ -1376,7 +1442,7 @@ async function playback(s: GameState) {
   if (voice && s.phase !== 'action') voice.innerHTML = `<b>{His} turn</b><span>${touchOnly.matches ? 'Tap' : 'Click'} to skip</span>`;
   const tok = document.getElementById('tok-k');
   const ring = document.getElementById('ring-k');
-  const wait = (ms: number) => (playFast ? Promise.resolve() : new Promise<void>((r) => setTimeout(r, ms)));
+  const wait = beat;
   const her = s.heroine.loc;
   const place = (id: NodeId) => {
     const n = c.location.nodes.find((x) => x.id === id);
@@ -1388,26 +1454,49 @@ async function playback(s: GameState) {
     ring.style.left = `${n.x / 10}%`;
     ring.style.top = `${n.y / 6.4}%`;
   };
+  // Calm moments stay quick; the last steps toward her, and the swing, take their time.
+  const far = (at: NodeId) => distances(c, her)[at] ?? 9;
+  const near = (v: number) => document.documentElement.style.setProperty('--near', String(v));
+  const mute = !killerHeard(c, s) && !killerSeen(c, s);
+  const dire = !s.killer.down && (s.heroine.health <= 3 || (s.attack?.damage ?? 0) >= s.heroine.health);
+  let sight = !tok?.classList.contains('ghost') && !tok?.classList.contains('gone');
+  document.querySelectorAll('.node.maybe').forEach((x) => x.classList.remove('maybe'));
   try {
-    await wait(400); // a breath: the stage clears, then he moves
+    await wait(350); // a breath: the stage clears, then he moves
     for (const f of s.fx) {
       if (f.t === 'kstep') {
-        const d = distances(c, her)[f.at] ?? 9;
+        const d = far(f.at);
         if (f.seen) {
-          tok?.classList.remove('ghost');
+          if (!sight) {
+            // Out of the dark, right next door.
+            document.body.classList.add('hush');
+            audio.duck(0.8);
+            await wait(600);
+            document.body.classList.remove('hush');
+          }
+          sight = true;
+          tok?.classList.remove('ghost', 'slip');
           tok?.classList.toggle('blink', !!f.jump);
           place(f.at);
-          audio.step(d === 0 ? 1 : d === 1 ? 0.8 : d === 2 ? 0.5 : 0.3);
-          await wait(f.jump ? 600 : 480);
+          near(d === 0 ? 1 : 0.8);
+          audio.step(d === 0 ? 1 : d === 1 ? 0.8 : 0.5);
+          await wait(d === 0 ? 1000 : d === 1 ? 800 : 480);
           tok?.classList.remove('blink');
         } else {
-          audio.step(0.15); // somewhere out of sight
-          await wait(280);
+          if (sight) tok?.classList.add('ghost', 'slip'); // he slips away
+          const gone = sight;
+          sight = false;
+          near(d <= 2 && !mute ? 0.45 : 0.1);
+          if (!mute) audio.step(d <= 2 ? 0.5 : 0.18);
+          await wait(gone ? 600 : mute ? 150 : d <= 2 ? 520 : 260);
         }
       } else if (f.t === 'kstrike') {
         document.body.classList.add('hush');
-        audio.duck(0.7);
-        await wait(550);
+        audio.duck(dire ? 1.8 : 1.1);
+        for (let i = 0; i < (dire ? 3 : 1); i++) {
+          audio.beat(0.6 + i * 0.2);
+          await wait(dire ? 560 : 850);
+        }
         document.body.classList.remove('hush');
       } else if (f.t === 'victimSlain') {
         runOne(f, s);
@@ -1616,7 +1705,10 @@ function inspectNode(id: string | null) {
   if (check(c, s, { type: 'step', to: id }).ok) add('', stepCost(c, s, id) ? `Walk here: ${stepCost(c, s, id)} nerve.` : 'Walk here: free.');
   if (id === s.heroine.loc) add('', '<b>You’re here.</b>');
   if (!s.killer.down && id === s.killer.loc && killerSeen(c, s)) add('bad', `<b>${esc(c.killer.name)} is here.</b>`);
-  else if (!killerSeen(c, s) && id === s.env.seen) add('bad', 'You last saw {him} here.');
+  else if (!killerSeen(c, s) && !s.killer.down) {
+    if (id === s.env.seen) add('bad', 'You last saw {him} here.');
+    if (killerHeard(c, s) && s.env.could?.includes(id)) add('bad', 'From the footsteps, {he} could be here.');
+  }
   if (n.exit) add('good', exitOpen(c, s, id) ? '<b>Exit.</b> Bring people here to save them.' : s.lockedExit === id ? 'Exit: locked until Act Two.' : 'Bus stop: an exit every 3rd turn.');
   if (v) add('', `${plural(v, 'survivor')}.${id === s.heroine.loc ? ` Up to ${escortCap(c, s)} follow you.` : ''}`);
   for (const x of specialsAt(s, id)) add('', `<b>${esc(specialDef(c, x.id).name)}.</b> ${esc(specialDef(c, x.id).text)}`);
@@ -1691,11 +1783,12 @@ function showMapKey() {
     ${row(glyph('person'), '<b>People.</b> Walk in, and up to 2 follow you out. They won’t follow you into a room with {him} in it.')}
     ${row(b('search', glyph('search')), '<b>Things to find.</b> Search here once a turn.')}
     ${row('<span class="kpin him"></span>', '<b>The killer.</b> A red dashed line means {he}’s one step away.')}
+    ${row('<span class="kring maybe"></span>', '<b>Footsteps.</b> {He}’s out of sight, and could be here. The faded pin is where you last saw {him}.')}
     ${row('<span class="kring lair"></span>', '<b>{His} lair.</b> {He} comes back here.')}
     ${row(b('barr', `${glyph('barricade')}3`), '<b>Barricade.</b> Costs {him} that many moves.')}
     ${row(b('wire', `${glyph('wire')}4`), '<b>Your tripwire.</b> The next one to walk in takes that much, and stops.')}
     ${rk === 'shutters' ? row(`<span class="gate-pin g0 down kpin-inline">${glyph('lock')}</span>`, '<b>Shutter.</b> A lit lock is a closed path.') : ''}
-    ${rk === 'corn' ? row(b('env corn', glyph('corn')), '<b>Corn.</b> A faded pin is where you last saw {him}.') : ''}
+    ${rk === 'corn' ? row(b('env corn', glyph('corn')), '<b>Corn.</b> It swallows {his} footsteps.') : ''}
     ${g?.kind === 'traps' ? row(b('trap', glyph('trap')), '<b>{His} trap.</b> 1 damage if you step in.') : ''}
     ${g?.kind === 'pose' ? row(b('posed', `${glyph('mannequin')}next`), '<b>Mannequin.</b> {He} strikes here next.') : ''}
     ${g?.kind === 'captives' ? row(b('captive', `${glyph('lock')}1 held · 2 turns`), '<b>Captives.</b> Reach {his} lair in time to free them.') : ''}
@@ -1709,9 +1802,9 @@ function showRules() {
   <p class="big-line"><b>Save people. Get stronger. Put {him} down.</b></p>
   <p>Tap what glows. The line above the buttons says why.</p>
   <h3>Your turn</h3>
-  <p>You have ${dm.nerve} nerve ${sym('nerve')}. <b>Walk</b> to a glowing place, <b>Search</b> where there’s a magnifying glass, or <b>Hit</b> {him}: 1 nerve each (Search and Hit once a turn). <b>Cards</b> are one-time tricks that do exactly what they say. Nerve you don’t spend protects you: each one left blocks 1 damage, up to 2.</p>
+  <p>You have ${dm.nerve} nerve ${sym('nerve')}. <b>Walk</b> to a glowing place, <b>Search</b> where there’s a magnifying glass, or <b>Hit</b> {him}: 1 nerve each (Search and Hit once a turn). <b>Cards</b> are one-time tricks that do exactly what they say. Nerve you don’t spend softens {his} hit: 1 each, up to 2, but it always lands for at least 1. Only a card like <b>Dodge</b> stops it.</p>
   <h3>{His} turn</h3>
-  <p>{He} goes after the closest person, and people standing with you are hit before you are. Something else happens, too. Then you pick 1 of 3 cards for your next turn.</p>
+  <p><b>If {he} can reach you, {he} comes for you.</b> Otherwise {he} goes after someone else. People standing with you are hit before you are. You only see {him} from next door. Further off, you hear footsteps: red rings mark where {he} could be. Something else happens, too. Then you pick 1 of 3 cards for your next turn.</p>
   <h3>Getting stronger</h3>
   <p>People follow you. Walk them to an <b>EXIT</b>. At ${PERK_AT.join(', ')} saved you pick an <b>upgrade</b> that lasts all night; at ${ABILITY_AT} your own ability unlocks. Weapons and {his} secrets, found by searching, make every Hit stronger.</p>
   <h3>Three acts</h3>
@@ -1836,7 +1929,7 @@ function handleGameClick(t: HTMLElement) {
 
 app.addEventListener('click', (e) => {
   if (playing) {
-    playFast = true; // skip the rest of {his} walk
+    skipPlay(); // skip the rest of {his} walk
     return;
   }
   const t = e.target as HTMLElement;
@@ -2001,7 +2094,7 @@ window.addEventListener('keydown', (e) => {
   if (key === 'r') return showRules();
   if (!game || !content || screen !== 'game') return;
   if (playing) {
-    playFast = true;
+    skipPlay();
     return;
   }
   if (key === 'escape') return inspectNode(null);

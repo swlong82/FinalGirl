@@ -81,6 +81,14 @@
 .g2 .node.risky .disc { border-color: var(--blood); box-shadow: 0 0 20px rgba(255, 51, 85, .8); }
 .g2 .node.goal::after { top: -18px; }
 .badge { white-space: nowrap; }
+/* Out of sight: he fades where she last saw him, and footsteps ring the places he could be */
+.token.killer.slip .pin { transition: opacity .6s, filter .6s; }
+.token.killer.ghost .tok-hp { display: none; }
+.node.maybe .disc::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 2.5px dashed #ff5a76; box-shadow: 0 0 16px rgba(255, 51, 85, .55), inset 0 0 10px rgba(255, 51, 85, .35); animation: footfall 1.5s ease-in-out infinite; pointer-events: none; }
+@keyframes footfall { 0%, 100% { opacity: .45; transform: scale(1); } 50% { opacity: 1; transform: scale(1.07); } }
+.roll-line.slow { top: 38%; transform: translate(-50%, -50%) scale(1.5); }
+.roll-line .face-down { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .node.maybe .disc::after { animation: none; opacity: .9; } }
 /* What a step costs: the same gold number as on the Search and Hit buttons, on the place itself */
 .step-cost { position: absolute; left: -15px; bottom: -3px; z-index: 2; display: inline-flex; align-items: center; gap: 1px; height: 19px; padding: 0 5px 0 6px; border-radius: 10px; border: 1px solid var(--gold); background: #17120a; color: var(--gold); font: 700 13px/1 var(--ui); white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .8); pointer-events: none; }
 .step-cost[hidden] { display: none; }
@@ -89,7 +97,7 @@
 .node.edge-l .step-cost { left: -4px; }
 /* The killer is standing there: the tag moves out from under his health bar */
 .node.risky .step-cost { left: auto; right: calc(50% + max(27px, 6.2cqw) + 5px); bottom: calc(50% - 8px); }
-.node.risky.edge-l .step-cost { right: auto; left: calc(50% + max(27px, 6.2cqw) + 5px); }
+.node.risky.left .step-cost { right: auto; left: calc(50% + max(27px, 6.2cqw) + 5px); }
 .step-cost.inline { position: static; }
 .badge.wire { background: #3a2f10; border-color: var(--gold); color: var(--gold); }
 .badge.exitb.shut { background: #3a3a3a; color: #bbb; }

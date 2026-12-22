@@ -296,14 +296,14 @@ describe('his turn', () => {
     expect(n.heroine.health).toBe(hp);
   });
 
-  it('leftover nerve blocks 1 each, 2 at most', () => {
+  it('leftover nerve softens a blow, 1 each and 2 at most, but it always lands for 1', () => {
     const c = C();
     const s = together(c);
     s.heroine.nerve = 3;
     expect(guardNow(c, s).nerve).toBe(2);
     const dmg = killerAttack(c, s);
     const n = endTurn(c, s);
-    expect(s.heroine.health - n.heroine.health).toBe(Math.max(0, dmg - 2));
+    expect(s.heroine.health - n.heroine.health).toBe(Math.max(1, dmg - 2));
   });
 
   it('Dodge makes him miss; Counter blocks 1 and hits back for 3', () => {

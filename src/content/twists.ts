@@ -13,9 +13,9 @@ export const twists: TwistDef[] = [
   { id: 'boarded-up', name: 'Boarded Up', text: 'Three places are already barricaded.', special: 'boards', unlock: 'first-win' },
   { id: 'home-movies', name: 'Somebody Got Here First', text: 'Three tripwires are already set.', special: 'snares', unlock: 'knockdown-early' },
   { id: 'bad-company', name: 'Bad Company', text: 'Every act, {he} brings a friend. Start with an upgrade.', special: 'company', unlock: 'win-midnight' },
-  { id: 'old-wound', name: 'Old Wound', text: '{He} starts 3 health down. You start 1 down.', special: 'oldWound', unlock: 'three-killers' },
+  { id: 'old-wound', name: 'Old Wound', text: '{He} starts 5 health down. You start 1 down.', special: 'oldWound', unlock: 'three-killers' },
   { id: 'full-pockets', name: 'Full Pockets', text: 'Start with 2 more cards.', special: 'pockets', unlock: 'finale-3' },
-  { id: 'lights-out', name: 'Lights Out', text: 'You only see {him} from 2 steps away or closer.', special: 'deepDark', unlock: 'win-nightmare' },
+  { id: 'lights-out', name: 'Lights Out', text: 'You can’t hear {him} coming: no footsteps to go by.', special: 'deepDark', unlock: 'win-nightmare' },
 ];
 
 /** A keepsake: one small thing she brings along. The first is hers from the start; goals add the rest. */

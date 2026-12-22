@@ -13,8 +13,8 @@ Runs in any modern browser on desktop or mobile, with no install. Headphones rec
 ## The game in five lines
 
 - **Save people, get stronger, put him down.** Walk survivors to an exit; at 1, 4, 8 and 12 saved you pick an upgrade that lasts all night.
-- **A turn is a few taps:** walk, search, hit, or play a one‑use trick. Nerve you don't spend protects you.
-- **Then he moves,** on the map, where you can see him coming. After that, pick 1 of 3 cards for your next turn.
+- **A turn is a few taps:** walk, search, hit, or play a one‑use trick. Nerve you don't spend softens his next hit.
+- **Then he moves.** If he can reach you, he comes for you. You only see him from next door; past that you hear footsteps, and red rings mark where he could be. After that, pick 1 of 3 cards for your next turn.
 - **Three acts, 20–30 minutes.** Knock him down and he gets back up, tougher. In the Finale, one of you doesn't.
 - **Don't want to read?** The next good tap glows, and one line says why. Every lit tap does something useful.
 

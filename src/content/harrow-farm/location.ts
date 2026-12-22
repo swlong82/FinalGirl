@@ -11,7 +11,7 @@ export const harrowFarm: LocationPack = {
   rule: {
     kind: 'corn',
     name: 'The Corn',
-    text: 'In the corn (🌽) you only see {him} from 1 step away. Climb the Grain Silo to look out over the maze (free).',
+    text: 'The corn (🌽) swallows {his} footsteps: you can’t hear how close {he} is. Climb the Grain Silo to see where {he} is (free).',
   },
   lore: [
     'The Harrows have farmed the same section of Peoria County since 1871. In the bad years they started cutting a maze into the back forty every October, and the maze paid better than the corn ever had.',

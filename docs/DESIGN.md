@@ -16,7 +16,7 @@ v2.0 rebuilt the game around three questions: *would someone with a short attent
 | **One thing to do** | The next good tap glows, and one line above the buttons says the goal and why. Nothing else asks to be read. |
 | **Every lit tap helps** | Nothing lit is a trap: walking, searching, hitting and every card do what they say, a missed Hit still scratches him, and nerve you forget to spend protects you. |
 | **Few numbers** | Health, nerve (3 or 4 a turn), horror. One line of text per card, upgrade, twist and item. |
-| **He plays by visible rules** | Where he goes next, how far and how hard he hits are always on screen, and his turn plays out on the map before you are told what it did. |
+| **He plays by visible rules** | How far he moves, how hard he hits and whether he could be coming for you are always on screen. Where he is, you only see from next door; past that you hear him, and the map rings every place he could be. What you're told is never wrong. |
 | **A film‑shaped night** | Three acts. He goes down and gets back up; the last time, one of you doesn't. |
 | **Saving people is how you win** | Rescues are the main source of upgrades, so the kind thing and the smart thing are the same thing. |
 | **No two nights alike** | 10 killers × 10 places × 12 heroines × 13 twists, 29 upgrades in 6 families, goals that unlock twists and keepsakes, and one shared Daily Night. |
@@ -38,7 +38,7 @@ You have **nerve** (4 on Matinee, 3 otherwise). Do things in any order:
 | **The place** | 0–1 | Whatever the location offers: answer the phone, stoke the fire, swap the shutters. |
 | **Item** | free | Lit items can be used; everything else in the bag works by itself. |
 
-The turn ends by itself when nothing useful is left. Each nerve left over blocks 1 damage, up to 2.
+The turn ends by itself when nothing useful is left. Each nerve left over takes 1 off his next hit, up to 2, but a hit always lands for at least 1: only a card (Dodge, Counter) stops one.
 
 ### Rolls
 Horror sets your dice. **5–6 hits.** If one die short of a hit shows 3 or 4 you can **push it**: it counts, for 1 horror. A Hit does 3 with two or more hits, 2 with one, and 1 with none.
@@ -50,7 +50,7 @@ Horror sets your dice. **5–6 hits.** If one die short of a hit shows 3 or 4 yo
 | Nightmare | 4 | 3 | 3 | 3 | 2 | 2 | 1 |
 
 ### His turn
-He goes for the closest person, moves, and attacks: survivors standing with you are hit before you are. When he attacks you, you can answer with a Dodge or a Counter. Then one thing happens (a Terror card: his, or good luck), frightened people run, someone new may turn up, and the location does its thing. You see the result on one screen and **pick 1 of 3 cards** for the next turn; the three always do different jobs.
+**If he can reach you, he comes for you.** Otherwise he goes for somebody else (the closest person, for most killers), moves, and attacks: survivors standing with you are hit before you are. If you're hidden and nobody else is left, he comes looking. When he attacks you, you can answer with a Dodge or a Counter. Then one thing happens (a Terror card: his, or good luck), frightened people run, someone new may turn up, and the location does its thing. You see the result on one screen and **pick 1 of 3 cards** for the next turn; the three always do different jobs.
 
 **Bloodlust** rises when he kills and as the night goes on; it sets how far he moves and how hard he hits.
 
@@ -117,9 +117,9 @@ One a night, shown at the top. Locked ones join the draw when their goal is met.
 | Boarded Up | Three places are already barricaded. | Roll Credits |
 | Somebody Got Here First | Three tripwires are already set. | Early Lead |
 | Bad Company | Every act, he brings a friend. Start with an upgrade. | Midnight Movie |
-| Old Wound | He starts 3 health down. You start 1 down. | Repeat Offender |
+| Old Wound | He starts 5 health down. You start 1 down. | Repeat Offender |
 | Full Pockets | Start with 2 more cards. | Stay for the Ending |
-| Lights Out | You only see him from 2 steps away or closer. | Last One Standing |
+| Lights Out | You can’t hear him coming: no footsteps to go by. | Last One Standing |
 
 ### Goals and keepsakes
 Heroines, killers and places are open from the start. Goals add twists to the draw and **keepsakes** to choose from (one small thing you bring along). What's unlocked is worked out from the list of finished nights in the browser (`src/meta/goals.ts`), so there is nothing to sync.
@@ -162,7 +162,7 @@ Heroines, killers and places are open from the start. Goals add twists to the dr
 | Bea Calloway | Normal | 11 | Shutters never stop you, and barricades hold 1 more. | Lockdown: Barricade every place next to you. |
 | Lou Ann Pickett | Easy | 7 | Keep 1 more item every search. | Bottomless Cup: Heal 1. |
 | Roxy Delgado | Easy | 7 | Your Hits deal +1. | Jam: 2 free steps. |
-| Mae Dunleavy | Hard | 6 | +1 die when you attack, and the corn never hides him. | Hayloft: Hide, unless he’s right here. |
+| Mae Dunleavy | Hard | 6 | +1 die when you attack, and you see him from 2 steps away. | Hayloft: Hide, unless he’s right here. |
 
 ### Locations
 | Location | Rule | Effect |
@@ -176,7 +176,7 @@ Heroines, killers and places are open from the start. Goals add twists to the dr
 | Starlite Galleria | Security Shutters | Red and blue shutters take turns: one set is always down. A closed shutter stops you and survivors, never him. Swap them at the Security Office (1 nerve). |
 | The Paloma Motor Court | The Last Bus | The night bus stops at the shelter (🚌) every 3rd turn. That turn it’s an exit, and everyone waiting there gets on, with you or without you. |
 | Rollerdrome Skateland | The DJ’s Set | A new song every turn. FAST: 1 free step for you, he moves 1 farther. COUPLES: good for hiding. STROBE: he hits 1 harder. Skip a song at the DJ Booth (1 nerve). |
-| Harrow Farm Corn Maze | The Corn | In the corn (🌽) you only see him from 1 step away. Climb the Grain Silo to look out over the maze (free). |
+| Harrow Farm Corn Maze | The Corn | The corn (🌽) swallows his footsteps: you can’t hear how close he is. Climb the Grain Silo to see where he is (free). |
 
 ### Killers
 | Killer | Health | Help | Power (from Act Two) |
@@ -188,7 +188,7 @@ Heroines, killers and places are open from the start. Goals add twists to the dr
 | The Caller | 52 | Listeners: 1 health, move 2, attack 1 | Wrapped in Cable: He winds microphone cable around his chest, layer after layer. A shield of 6; while it holds, he moves +1. |
 | The Trapper | 54 | Trap Hounds: 1 health, move 2, attack 1 | Winter Coat: A coat of stitched pelts, stiff as armor. A shield of 8. |
 | The Window Dresser | 53 | Mannequins: 2 health, move 2, attack 1 | Under Glass: He steps inside a display case and comes out glazed, hard as porcelain. A shield of 8. |
-| The Night Manager | 62 | Housekeepers: 1 health, move 1, attack 1 | Do Not Disturb: She hangs the card on her own door and locks herself in her housecoat of quilted pink. A shield of 8. |
+| The Night Manager | 58 | Housekeepers: 1 health, move 1, attack 1 | Do Not Disturb: She hangs the card on her own door and locks herself in her housecoat of quilted pink. A shield of 8. |
 | The Mirrorball | 51 | Rink Rats: 1 health, move 2, attack 1 | Spotlight Dance: The spotlight swings to him and his suit blazes. A shield of 6; while it holds, every turn she spends next to him costs her horror +1. |
 | The Harvestman | 52 | Scarecrows: 2 health, move 1, attack 1 | Stuffed with Straw: Blades go in and come out clean. A shield of 8. |
 
@@ -267,13 +267,13 @@ Three simulated players (`scripts/pace.test.ts`): *careful* always does what glo
 
 | | Careful | Half‑attentive | Random | Minutes (p10 / median / p90, careful) |
 |---|---|---|---|---|
-| **Matinee** | 74% | 56% | 11% | 23 / 26 / 30 |
-| **Midnight Show** | 40% | 3% | 2% | 20 / 24 / 27 |
-| **Nightmare** | 10% | | | 16 / 22 / 26 |
+| **Matinee** | 81% | 47% | 5% | 24 / 28 / 32 |
+| **Midnight Show** | 42% | 1–3% | | 20 / 24 / 28 |
+| **Nightmare** | 14% | | | 16 / 23 / 27 |
 
-300 nights each (Midnight careful: 1,200; Midnight random: 150). On Matinee even the random player reaches the Finale in 98% of nights. **Minutes are a model** (seconds per tap and per decision, set by hand), not a stopwatch. The game records real play time in Box Office; trust that over this table.
+v2.2, 130–200 nights each (Midnight careful: 1,200). v2.0.1 scored 80 / 50 / 6% on Matinee over 200 of the same nights, so the new rules moved the danger earlier without making nights harder to win. On Matinee even the random player reaches the Finale in 99% of nights. **Minutes are a model** (seconds per tap and per decision, set by hand), not a stopwatch. The game records real play time in Box Office; trust that over this table.
 
-Spread on Midnight Show, careful, 1,200 nights (`scripts/tune.test.ts`): killers 32–51%, locations 32–48%, heroines 32–57% (Roxy and Rosa highest, both marked Easy), twists 29–55% (Wide Awake kindest, One Way Out harshest). A single heroine or twist has only about 100 nights behind it, so read those as ±10.
+Spread on Midnight Show, careful, 1,200 nights (`scripts/tune.test.ts`): killers 36–47%, locations 36–52%, heroines 31–59% (Rosa and Roxy highest, both marked Easy), twists 30–62% (Wide Awake kindest, Full House and Old Wound harshest). A single heroine or twist has only about 100 nights behind it, so read those as ±10.
 
 ```
 SCRIPTS=1 D=story PLAYER=half npx vitest run pace
@@ -321,6 +321,8 @@ scripts/       pace and balance reports (SCRIPTS=1)
 
 ## 5. Atmosphere & audio
 
+**Dread (v2.2).** A player said the nights felt boring. Measured over 150 nights: the first wound came on turn 7–8 of 19, he attacked on 1 turn in 4 in Act One, two spare nerve cancelled those hits outright, and he was always in plain sight. Now: *he bites early* (moves 2 from turn 1, comes for her whenever she's in reach, and a hit always lands for at least 1), *he slips away* (seen from 1 step; `killerHeard` says close or far past that; `env.could` holds every place that fits what she has seen and heard, and the map rings them), and *slow scary beats* (his last steps, the hush before a swing, and dice that could end it, one at a time; calm turns are quicker than before; a tap skips). First wound now turn 4, attacked on 2 turns in 5 in Act One. Later acts were eased so win rates stayed put.
+
 **Tension without clutter (v1.2).** Two rules: never add a panel, and never hide what she needs to plan. *Watch him come*: the engine logs his movement as effects (`kstep` per step or jump, with whether she can see it; `kstrike` before he swings at her; `nearMiss` when his search roll fails on her hiding place or a reaction blocks the whole blow), and the board replays that timeline in order: after a short lead-in his token walks node to node (about 0.56 s a step, with a hold at the end; a footstep that is louder the closer he gets; steps hidden in the corn are only heard), the vignette and music drop away for a beat before a strike, and a near-miss goes slow and grey under a one-line banner. Overlays and input wait for the replay; a click skips it; reduced-motion players get it instantly. *The board reacts*: `--near` (0 / .45 / .8 / 1 at three, two, one and zero steps from where she believes he is) closes the vignette; `--sat` drains the map's colour as her health drops; locations at and next to him flicker; with 3 Terror cards or fewer left the clock pulses red and the music box drifts out of tune.
 
 - **Visual:** a 24 fps film‑grain canvas with scratch lines, a vignette that reddens and pulses with horror, a projector beam flicker, drifting fog (`feTurbulence`), a screen shake on hits, a red or white flash, and the backdrop turning blood‑red in the Finale.
@@ -331,6 +333,7 @@ scripts/       pace and balance reports (SCRIPTS=1)
 
 | Phase | Scope |
 |---|---|
+| **v2.2: He slips away** | He hunts you from the first turn, drops out of sight past 1 step, and the frightening beats take their time (see *Dread*). Every lit place shows what the step costs. Daily Night on Matinee or Midnight. Fixed: hiding forever in the Finale made him stand still. |
 | **v2.0: One long night** | A new game on the same content. Walk, search, hit for 1 nerve each; one‑use trick cards, pick 1 of 3 after his turn; three acts with knockdowns; 29 upgrades, 13 twists, 7 keepsakes, 15 goals, the Daily Night. One voice line and one glowing tap instead of a tutorial. Tuned for 20–30 minutes and for players who don't read |
 | v0.1 | Feature One: 1 killer, 1 location (11 nodes), 5 heroines, 22 events, 16 items, 15 instincts; full UI, audio, saves |
 | **v0.2** | Difficulty modes (Matinee / Midnight Show / Nightmare); undo for deterministic actions; Box Office stats screen; **terror deck** (a killer‑specific escalation card each time bloodlust crosses a multiple of 4); **multi‑phase Finales**; **Feature Two** (*The Tide Cabins*, *The Tidewife*); mix‑and‑match Custom Double Bill picker; per‑killer and per‑location art keys; extra Feature One events and items |

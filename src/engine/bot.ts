@@ -23,7 +23,8 @@ import {
   itemDef,
   killerAttack,
   killerMoveValue,
-  killerSeen,
+  foresee,
+  killerGuess,
   legalActions,
   minionsAt,
   neighbors,
@@ -31,7 +32,6 @@ import {
   npcAt,
   npcNodes,
   perkDef,
-  predictTarget,
   rangeTo,
   ruleAction,
   traits,
@@ -92,10 +92,8 @@ function costTo(c: Content, s: GameState, target: NodeId, brave = false): Record
   return d;
 }
 
-/** Where she believes he is (the corn, or Lights Out, can hide him). */
-function seenAt(c: Content, s: GameState): NodeId {
-  return killerSeen(c, s) ? s.killer.loc : s.env.seen ?? s.killer.loc;
-}
+/** Where she thinks he is: she only sees him from next door, and hears how far off he is. */
+const seenAt = killerGuess;
 
 /** Exits she could lead survivors to: open now, or the bus shelter when the bus comes next turn. */
 function usableExits(c: Content, s: GameState): NodeId[] {
@@ -142,8 +140,8 @@ export function threat(c: Content, s: GameState): number {
   const near = (distances(c, seenAt(c, s))[h.loc] ?? 99) - (s.barricades[h.loc] ? -s.barricades[h.loc] : 0) <= killerMoveValue(c, s);
   if (!near || npcAt(s, h.loc) > 0) return 0;
   if (k.posed) return k.posed === h.loc ? killerAttack(c, s) : 0;
-  const t = predictTarget(c, s);
-  return t === h.loc ? killerAttack(c, s) : 0;
+  const t = foresee(c, s);
+  return t === h.loc || t === 'maybe' ? killerAttack(c, s) : 0;
 }
 
 export function itemValue(c: Content, s: GameState, id: string): number {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildContent, LOCATIONS } from '../src/content/registry';
-import { check, dispatch, exitOpen, gateDown, haven, killerAttack, killerMoveValue, killerSeen, killerShownAt, newGame, npcAt, rollPool, searchLook, stepCost, traits, walkDistances, walkNeighbors, BASIC_HIT } from '../src/engine/rules';
+import { check, dispatch, exitOpen, gateDown, haven, killerAttack, killerMoveValue, killerHeard, killerSeen, killerShownAt, newGame, npcAt, rollPool, searchLook, stepCost, traits, walkDistances, walkNeighbors, BASIC_HIT } from '../src/engine/rules';
 import type { Action, Content, GameState } from '../src/engine/types';
 
 // One block per location rule, killer gimmick, and heroine: each one has to do what its line says.
@@ -192,13 +192,13 @@ describe('The DJ’s Set (Rollerdrome)', () => {
 describe('The Corn (Harrow Farm)', () => {
   const c = C('rosa', 'harrow-farm', P);
   const corn = tagged(c, 'corn');
-  it('he is out of sight in the corn from 2 steps off; the pin stays where she last saw him; Mae always sees him', () => {
+  it('it swallows his footsteps; the pin stays where she last saw him; the lookout finds him', () => {
     const far = Object.entries(walkDistances(c, setup(c, corn, corn), corn)).find(([, d]) => d >= 2)![0];
     const s = setup(c, far, corn);
     s.env.seen = c.location.lair;
     expect(killerSeen(c, s)).toBe(false);
     expect(killerShownAt(c, s)).toBe(c.location.lair);
-    expect(killerSeen(C('mae', 'harrow-farm', P), s)).toBe(true);
+    expect(killerHeard(c, s)).toBeUndefined();
     s.heroine.loc = tagged(c, 'lookout');
     if (!killerSeen(c, s)) expect(killerSeen(c, act(c, s, { type: 'ruleAct' }))).toBe(true);
   });
@@ -244,6 +244,7 @@ describe('The Night Manager', () => {
     const her = walkNeighbors(c, setup(c, c.location.lair, at), c.location.lair)[0];
     let s = setup(c, her, at);
     s.victims[at] = 1;
+    s.heroine.hidden = true; // or she'd come for Rosa first
     s = hisTurn(c, s);
     expect(s.captives?.length).toBe(1);
     expect(s.slain).toBe(0);
