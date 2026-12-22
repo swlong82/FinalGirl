@@ -142,7 +142,7 @@ Heroines, killers and places are open from the start. Goals add twists to the dr
 | Franchise | Beat all 10 killers. | the tick |
 | Last One Standing | Win on Nightmare. | Twist: Lights Out |
 
-**The Daily Night** is worked out from the date, so it is the same killer, place, heroine, twist and dice for everyone, always on Midnight Show. The first finish counts; later tries are practice. *Share* copies a short text result with no spoilers.
+**The Daily Night** is worked out from the date, so it is the same killer, place, heroine, twist and dice for everyone, on Matinee or Midnight Show: her choice on the intro card, remembered for the next day. The first finish of the day counts, on either; later tries are practice. The shared result says which it was. *Share* copies a short text result with no spoilers.
 
 **First Night** is one fixed night on Matinee (`FIRST_NIGHT` in the registry). Following the glow wins it, and a test keeps it that way: any rule change can turn a fixed seed into a loss.
 

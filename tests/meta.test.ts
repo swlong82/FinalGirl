@@ -3,7 +3,7 @@ import { buildContent, HEROINES, KILLERS, LOCATIONS } from '../src/content/regis
 import { dispatch, legalActions, newGame } from '../src/engine/rules';
 import { botAction, think } from '../src/engine/bot';
 import { twists, KEEPSAKES } from '../src/content/twists';
-import { dailyNight, dailyResult, dailyStreak, GOALS, goalDone, newlyDone, openKeepsakes, openTwists, rewardsOf, shareText, today, type GameRecord } from '../src/meta/goals';
+import { DAILY_MODES, dailyNight, dailyResult, dailyStreak, GOALS, goalDone, newlyDone, openKeepsakes, openTwists, rewardsOf, shareText, today, type GameRecord } from '../src/meta/goals';
 import { dueLesson, LESSONS } from '../src/ui/lessons';
 
 const rec = (r: Partial<GameRecord> = {}): GameRecord => ({ at: 1, heroine: 'rosa', killer: 'the-projectionist', location: 'holloway-drive-in', difficulty: 'story', outcome: 'died', score: 0, saved: 0, slain: 0, turns: 12, act: 2, perks: [], ...r });
@@ -57,6 +57,13 @@ describe('the Daily Night', () => {
     expect(t).toContain('Daily 2026-12-22');
     expect(t).toContain('★★★★☆');
     expect(t.split('\n').length).toBe(4);
+  });
+  it('the Daily Night comes in two difficulties, and one result a day counts', () => {
+    expect(DAILY_MODES).toEqual(['story', 'standard']);
+    const all = [rec({ daily: '2026-12-22', difficulty: 'story', saved: 4 }), rec({ daily: '2026-12-22', difficulty: 'standard', saved: 9 })];
+    expect(dailyResult(all, '2026-12-22')?.difficulty).toBe('story');
+    expect(shareText(all[0], 3)).toContain('Daily 2026-12-22 · Matinee');
+    expect(shareText(all[1], 3)).toContain('Daily 2026-12-22 · Midnight Show');
   });
 });
 

@@ -15,7 +15,7 @@ import { describeEffects, modText } from './ui/text';
 import { buildContent, FEATURES, FIRST_NIGHT, HEROINES, KILLERS, LOCATIONS, type Feature } from './content/registry';
 import { FAMILY_NAME } from './content/perks';
 import { twists } from './content/twists';
-import { dailyNight, dailyResult, GOALS, goalDone, newlyDone, openKeepsakes, openTwists, rewardsOf, shareText, today, type GameRecord } from './meta/goals';
+import { DAILY_MODES, dailyNight, dailyResult, GOALS, goalDone, newlyDone, openKeepsakes, openTwists, rewardsOf, shareText, today, type GameRecord } from './meta/goals';
 import {
   ABILITY_AT,
   abilityUnlocked,
@@ -98,6 +98,8 @@ interface Prefs {
   autoEnd: boolean;
   keepsake: string;
   difficulty: Difficulty;
+  /** Matinee or Midnight for the Daily Night. Unset: Matinee, until she plays harder nights than that. */
+  daily?: Difficulty;
 }
 
 /** What tonight will be: rolled when the intro opens, so the twist can be shown before it starts. */
@@ -391,13 +393,17 @@ function renderHeroine() {
     </div>
     ${selBar(
       `<button class="btn" data-go="feature">Back</button>`,
-      `<div class="diff">${(Object.keys(DIFFICULTY) as Difficulty[])
-        .map((d) => `<button class="chip ${d === difficulty ? 'sel' : ''}" data-difficulty="${d}" title="${esc(DIFFICULTY[d].text)}">${esc(DIFFICULTY[d].label)} <small class="tier">${({ story: 'easy', standard: 'normal', nightmare: 'hard' } as const)[d]}</small></button>`)
-        .join('')}</div><p class="diff-note">${esc(DIFFICULTY[difficulty].text)}</p>`,
+      difficultyPicker(Object.keys(DIFFICULTY) as Difficulty[], difficulty, 'difficulty'),
       `<button class="btn primary" data-go="intro">Roll Film</button>`,
     )}
   </div>`;
 }
+
+function difficultyPicker(of: Difficulty[], now: Difficulty, attr: 'difficulty' | 'daily'): string {
+  const tier = { story: 'easy', standard: 'normal', nightmare: 'hard' };
+  return `<div class="diff">${of.map((d) => `<button class="chip ${d === now ? 'sel' : ''}" aria-pressed="${d === now}" data-${attr}="${d}" title="${esc(DIFFICULTY[d].text)}">${esc(DIFFICULTY[d].label)} <small class="tier">${tier[d]}</small></button>`).join('')}</div><p class="diff-note">${esc(DIFFICULTY[now].text)}</p>`;
+}
+const dailyMode = (): Difficulty => prefs.daily ?? (prefs.difficulty === 'story' ? 'story' : 'standard');
 
 const RULE_GLYPH: Record<string, string> = { cold: 'snow', tide: 'wave', calls: 'phone', intermission: 'reel', power: 'bulb', campfire: 'fire', shutters: 'lock', bus: 'bus', dj: 'music', corn: 'corn' };
 const GIMMICK_GLYPH: Record<string, string> = { traps: 'trap', pose: 'mannequin', captives: 'lock', fear: 'eye', stalk: 'corn' };
@@ -426,6 +432,7 @@ function renderIntro() {
           ${line(RULE_GLYPH[loc.rule.kind] ?? 'reel', `${loc.rule.name}.`, loc.rule.text)}
           ${k.gimmick ? line(GIMMICK_GLYPH[k.gimmick.kind], `${k.gimmick.name}.`, k.gimmick.text) : ''}
         </ul>
+        ${night.daily ? `<div class="intro-diff">${difficultyPicker(DAILY_MODES, dailyMode(), 'daily')}</div>` : ''}
         <div class="intro-btns"><button class="btn primary" data-go="start">Begin the Night</button>${night.daily || night.first ? '<button class="btn small" data-go="title">Not now</button>' : '<button class="btn small" data-go="reroll">Different twist</button>'}</div>
         ${night.daily && dailyResult(records(), night.daily) ? '<p class="intro-note">You’ve already played today. This one’s for practice.</p>' : ''}
       </div>
@@ -487,7 +494,7 @@ function resetUi() {
 function startNight() {
   content = buildContent(pick.location, pick.killer, heroineId);
   const keep = night.first || night.daily ? undefined : openKeepsakes(records()).find((k) => k.id === prefs.keepsake);
-  game = newGame(content, night.seed, night.daily ? 'standard' : difficulty, prefs.tiebreak, {
+  game = newGame(content, night.seed, night.daily ? dailyMode() : difficulty, prefs.tiebreak, {
     twist: night.twist,
     daily: night.daily,
     start: keep ? { effects: keep.effects, cards: keep.cards } : undefined,
@@ -1851,6 +1858,12 @@ app.addEventListener('click', (e) => {
   if (diff)
     return choose(() => {
       difficulty = prefs.difficulty = diff;
+      savePrefs();
+    });
+  const mode = d('daily') as Difficulty | undefined;
+  if (mode)
+    return choose(() => {
+      prefs.daily = mode;
       savePrefs();
     });
   const her = d('heroine');

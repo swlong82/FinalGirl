@@ -4,6 +4,7 @@
 import { FEATURES, HEROINES, KILLERS, LOCATIONS } from '../content/registry';
 import { perks } from '../content/perks';
 import { KEEPSAKES, twists, type Keepsake } from '../content/twists';
+import { DIFFICULTY } from '../engine/rules';
 import type { Difficulty, TwistDef } from '../engine/types';
 
 /** One finished night. Fields after `slain` are new in v2.0; older nights don't have them. */
@@ -120,7 +121,9 @@ export function dailyNight(date: string): Daily {
 export function today(now = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
-/** The first finish counts; later tries are practice. */
+/** Same night, two ways to play it. Two, so a shared result still means something. */
+export const DAILY_MODES: Difficulty[] = ['story', 'standard'];
+/** The first finish of the day counts, on either; later tries are practice. */
 export const dailyResult = (all: GameRecord[], date: string) => all.find((r) => r.daily === date);
 
 export function shareText(r: GameRecord, stars: number): string {
@@ -128,7 +131,7 @@ export function shareText(r: GameRecord, stars: number): string {
   const heroine = HEROINES.find((h) => h.id === r.heroine)!;
   const acts = [1, 2, 3].map((n) => (r.outcome === 'slain' || (r.act ?? 1) > n ? '🟩' : (r.act ?? 1) === n ? '🟥' : '⬛')).join('');
   return [
-    `LAST LIGHT · ${r.daily ? `Daily ${r.daily}` : 'My night'}`,
+    `LAST LIGHT · ${r.daily ? `Daily ${r.daily}` : 'My night'} · ${DIFFICULTY[r.difficulty].label}`,
     `${heroine.name.split(' ')[0]} vs ${killer.name}`,
     `${acts} ${r.outcome === 'slain' ? `survived in ${r.turns} turns` : `fell in Act ${['One', 'Two', 'Three'][(r.act ?? 1) - 1]}`}`,
     `${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} · ${r.saved} saved`,

@@ -22,7 +22,7 @@ Runs in any modern browser on desktop or mobile, with no install. Headphones rec
 
 - **10 killers × 10 places × 12 heroines,** all open from the start, plus a twist every night (13 of them).
 - **29 upgrades in 6 families:** fight, run, protect, build, keep your nerve, or live out of your pockets.
-- **Daily Night:** the same night for everyone, once a day, on Midnight Show, with a result you can share.
+- **Daily Night:** the same night for everyone, once a day, on Matinee or Midnight Show, with a result you can share.
 - **15 goals** that unlock new twists and keepsakes.
 - **Matinee, Midnight Show, Nightmare:** from forgiving to merciless.
 

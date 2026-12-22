@@ -43,7 +43,8 @@ body.pulse #vignette { animation: pulse calc(1.2s - var(--horror) * .5s) infinit
 .pick .tag { font-family: var(--ui); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; padding: 2px 6px; border: 1px solid var(--line); border-radius: 3px; align-self: flex-start; }
 h2.section { font-family: var(--display); font-size: clamp(36px, 7vw, 60px); margin: 0; color: #fff3e0; text-shadow: 0 0 16px rgba(255, 51, 85, .45); font-weight: 400; }
 .chip { display: inline-flex; align-items: center; gap: 8px; font-family: var(--ui); letter-spacing: .06em; font-size: 14px; padding: 6px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--panel); transition: .15s; }
-.chip:hover, .chip.sel { border-color: var(--blood); box-shadow: 0 0 14px rgba(255, 51, 85, .3); }
+.chip.sel { border-color: var(--blood); box-shadow: 0 0 14px rgba(255, 51, 85, .3); }
+@media (hover: hover) { .chip:hover { border-color: var(--blood); box-shadow: 0 0 14px rgba(255, 51, 85, .3); } }
 .chip.sel { background: rgba(122, 10, 28, .45); }
 .diff-note { width: 100%; text-align: center; margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .endcol { display: flex; flex-direction: column; gap: 6px; }
