@@ -81,6 +81,16 @@
 .g2 .node.risky .disc { border-color: var(--blood); box-shadow: 0 0 20px rgba(255, 51, 85, .8); }
 .g2 .node.goal::after { top: -18px; }
 .badge { white-space: nowrap; }
+/* What a step costs: the same gold number as on the Search and Hit buttons, on the place itself */
+.step-cost { position: absolute; left: -15px; bottom: -3px; z-index: 2; display: inline-flex; align-items: center; gap: 1px; height: 19px; padding: 0 5px 0 6px; border-radius: 10px; border: 1px solid var(--gold); background: #17120a; color: var(--gold); font: 700 13px/1 var(--ui); white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .8); pointer-events: none; }
+.step-cost[hidden] { display: none; }
+.step-cost .sym { width: 12px; height: 12px; }
+.step-cost.free { padding: 0 6px; border-color: #4f9a68; background: #0c1c12; color: #9fe0b5; font-weight: 600; font-size: 12px; }
+.node.edge-l .step-cost { left: -4px; }
+/* The killer is standing there: the tag moves out from under his health bar */
+.node.risky .step-cost { left: auto; right: calc(50% + max(27px, 6.2cqw) + 5px); bottom: calc(50% - 8px); }
+.node.risky.edge-l .step-cost { right: auto; left: calc(50% + max(27px, 6.2cqw) + 5px); }
+.step-cost.inline { position: static; }
 .badge.wire { background: #3a2f10; border-color: var(--gold); color: var(--gold); }
 .badge.exitb.shut { background: #3a3a3a; color: #bbb; }
 .token.killer.gone, .ring.gone { opacity: 0; }

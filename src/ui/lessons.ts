@@ -27,7 +27,7 @@ export const LESSONS: Lesson[] = [
   { id: 'rule-stoke', about: 'ruleAct', mechanic: true, text: 'The fire is low. Stoke it from here to keep {him} out.', when: (c, s) => at(c, s, 'campfire') && (s.env.fuel ?? 0) <= 1 && atSpot(c, s) && !s.killer.finale },
   { id: 'rule-override', mechanic: true, text: 'This is the override: 1 nerve here swaps which shutters are down.', when: (c, s) => at(c, s, 'shutters') && atSpot(c, s) },
   // ── The basics, in the order a night brings them up ──
-  { id: 'walk', about: 'step', text: 'Tap a glowing place to walk there. Every step costs 1 nerve.', when: (_c, s) => calm(s) && s.round <= 2 },
+  { id: 'walk', about: 'step', text: 'Tap a glowing place to walk there. The tag on it shows what the step costs.', when: (_c, s) => calm(s) && s.round <= 2 },
   { id: 'follow', about: 'step', text: 'They’re with you now. Walk to a green EXIT and they’re saved.', when: (_c, s) => calm(s) && npcAt(s, s.heroine.loc) > 0 && s.killer.loc !== s.heroine.loc },
   { id: 'search', about: 'search', text: 'You can search here. A weapon makes every Hit stronger.', when: (c, s) => calm(s) && isSearch(c, s.heroine.loc) && !s.heroine.searched && s.heroine.nerve > 0 },
   { id: 'end', text: 'Nerve you don’t spend protects you: each one left blocks 1 damage.', when: (_c, s) => calm(s) && s.heroine.nerve === 1 },

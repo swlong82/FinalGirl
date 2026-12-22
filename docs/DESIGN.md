@@ -30,7 +30,7 @@ You have **nerve** (4 on Matinee, 3 otherwise). Do things in any order:
 
 | Action | Cost | What it does |
 |---|---|---|
-| **Walk** | 1 a step | To a place next door. Up to 2 survivors there come along (never into his place). Walking onto an **exit** saves everyone with you. |
+| **Walk** | 1 a step | To a place next door; the tag on it shows the price (*free* with a free step). Up to 2 survivors there come along (never into his place). Walking onto an **exit** saves everyone with you. |
 | **Search** | 1, once a turn | Shows 2 items; keep 1. Only where there's a magnifying glass. |
 | **Hit** | 1, once a turn | Roll dice; see below. Grows with your weapon, his secrets and your upgrades. |
 | **Trick card** | 0–2 | One use. Hold up to 4. |

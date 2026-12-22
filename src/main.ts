@@ -639,7 +639,7 @@ function buildBoard() {
     ${loc.nodes
       .map(
         (n) => `<button class="node ${n.exit ? 'exit' : ''} ${n.id === loc.lair ? 'lair' : ''} ${n.x < 140 ? 'edge-l' : n.x > 860 ? 'edge-r' : ''}" data-node="${n.id}" style="left:${n.x / 10}%;top:${n.y / 6.4}%" title="${esc(n.name)} — ${esc(n.flavor)}">
-        <div class="disc">${icon(n.icon)}<div class="badges"></div></div>
+        <div class="disc">${icon(n.icon)}<div class="badges"></div><span class="step-cost" hidden></span></div>
         <div class="label">${esc(n.name)}</div>
         <div class="vics"></div>
       </button>`,
@@ -857,7 +857,6 @@ function updateBoard(c: Content, s: GameState) {
       const f = followPlan(c, s, h.loc, id).count;
       if (f) b.push(badge('fol', `${plural(f, 'survivor')} will follow you here`, `${glyph('person')}+${f}`));
     }
-    if (reach && stepCost(c, s, id) > 1) b.push(badge('env', 'High water: 1 more nerve', `2${sym('nerve')}`));
     if ((s.barricades[id] ?? 0) > 0) b.push(badge('barr', `Barricade: costs {him} ${plural(s.barricades[id], 'move')}`, `${glyph('barricade')}${s.barricades[id]}`));
     const wire = s.snares.find((x) => x.at === id);
     if (wire) b.push(badge('wire', `Your tripwire: ${wire.n} damage to whoever walks in`, `${glyph('wire')}${wire.n}`));
@@ -878,6 +877,13 @@ function updateBoard(c: Content, s: GameState) {
       b.push(badge('captive', 'Get here to free them', `${glyph('lock')}${s.captives.length} held · ${plural(t, 'turn')}`));
     }
     el.querySelector('.badges')!.innerHTML = b.join('');
+    // What the walk costs, on the place itself, the way Search and Hit show it on the button.
+    const cost = el.querySelector<HTMLElement>('.step-cost')!;
+    const n = reach ? stepCost(c, s, id) : 0;
+    cost.hidden = !reach;
+    cost.className = `step-cost${n ? '' : ' free'}`;
+    cost.title = n ? `Walk here: ${n} nerve${isFlooded(c, s, id) ? ' (high water costs 1 more)' : ''}` : 'Walk here: a free step';
+    cost.innerHTML = n ? `${n}${sym('nerve')}` : 'free';
     const mine = id === h.loc && hereN > 0;
     const tag = (f: boolean) => (mine ? (f ? ' fol' : ' stay') : '');
     const named = specialsAt(s, id).map((x) => `<span class="named${tag(lead.specials.includes(x.id))}" title="${esc(specialDef(c, x.id).name)}: ${esc(specialDef(c, x.id).text)}">${victimIcon()}<i>${esc(specialDef(c, x.id).name.split(',')[0].trim().split(' ').pop()!)}</i></span>`);
@@ -1607,6 +1613,7 @@ function inspectNode(id: string | null) {
   const v = npcAt(s, id);
   const out: string[] = [];
   const add = (cls: string, t: string) => out.push(`<li class="${cls}">${t}</li>`);
+  if (check(c, s, { type: 'step', to: id }).ok) add('', stepCost(c, s, id) ? `Walk here: ${stepCost(c, s, id)} nerve.` : 'Walk here: free.');
   if (id === s.heroine.loc) add('', '<b>You’re here.</b>');
   if (!s.killer.down && id === s.killer.loc && killerSeen(c, s)) add('bad', `<b>${esc(c.killer.name)} is here.</b>`);
   else if (!killerSeen(c, s) && id === s.env.seen) add('bad', 'You last saw {him} here.');
@@ -1679,6 +1686,7 @@ function showMapKey() {
     ${c ? row(glyph(RULE_GLYPH[c.location.rule.kind] ?? 'reel'), `<b>${esc(c.location.rule.name)}.</b> ${esc(c.location.rule.text)}`) : ''}
     ${g ? row(glyph(GIMMICK_GLYPH[g.kind]), `<b>${esc(g.name)}.</b> ${esc(g.text)}`) : ''}
     ${row('<span class="kring reach"></span>', '<b>Glowing gold.</b> You can walk there now.')}
+    ${row(`<span class="step-cost inline">1${sym('nerve')}</span>`, '<b>What a step costs.</b> 1 nerve, or “free” when you have a free step.')}
     ${row(b('exitb', 'EXIT'), '<b>Exit.</b> Bring people here to save them.')}
     ${row(glyph('person'), '<b>People.</b> Walk in, and up to 2 follow you out. They won’t follow you into a room with {him} in it.')}
     ${row(b('search', glyph('search')), '<b>Things to find.</b> Search here once a turn.')}
