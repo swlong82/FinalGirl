@@ -1209,6 +1209,7 @@ function drawEnding(c: Content, s: GameState) {
   const fams: Record<string, number> = {};
   for (const id of s.heroine.perks) fams[perkDef(c, id).family] = (fams[perkDef(c, id).family] ?? 0) + 1;
   const build = Object.entries(fams).sort((a, b) => b[1] - a[1])[0]?.[0] as PerkFamily | undefined;
+  document.querySelector('.roll-line')?.remove();
   setOverlay(`<div class="overlay"><div class="modal ending ${win ? 'win' : 'lose'}">
     <div class="end-poster">${comboPoster(c.location.id, c.killer.id)}</div>
     <div class="end-body">
@@ -1217,9 +1218,9 @@ function drawEnding(c: Content, s: GameState) {
       <div class="stars" aria-label="${r.stars} of 5 stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</div>
       <p><i>${esc(r.blurb)}</i></p>
       <div class="end-nums"><span><b>${s.saved}</b> saved</span><span><b>${s.round}</b> turns</span><span><b>${score(s)}</b> points</span>${recorded?.ms ? `<span><b>${Math.max(1, Math.round(recorded.ms / 60000))}</b> min</span>` : ''}</div>
+      ${got.length ? `<ul class="goals got">${got.map((g) => `<li class="done"><i>✓</i><span><b>${esc(g.name)}</b> <small>${esc(g.text)}</small>${rewardsOf(g.id).length ? `<em>Unlocked ${esc(rewardsOf(g.id).join(' · '))}</em>` : ''}</span></li>`).join('')}</ul>` : next ? `<p class="end-next">${glyph('target')} Next: <b>${esc(next.name)}</b>. ${esc(next.text)}${next.of > 1 ? ` (${Math.min(next.count(all), next.of)}/${next.of})` : ''}</p>` : ''}
       ${build ? `<p class="end-build">${glyph(FAMILY_GLYPH[build])} Your build: <b>${FAMILY_NAME[build]}</b>. ${s.heroine.perks.map((id) => esc(perkDef(c, id).name)).join(', ')}.</p>` : ''}
       ${win ? '' : `<div class="end-why"><ul>${last}</ul><p class="tip">${glyph('bulb')} ${tip}</p></div>`}
-      ${got.length ? `<ul class="goals got">${got.map((g) => `<li class="done"><i>✓</i><span><b>${esc(g.name)}</b> ${esc(g.text)}${rewardsOf(g.id).length ? `<em>Unlocked ${esc(rewardsOf(g.id).join(' · '))}</em>` : ''}</span></li>`).join('')}</ul>` : next ? `<p class="end-next">${glyph('target')} Next: <b>${esc(next.name)}</b>. ${esc(next.text)}${next.of > 1 ? ` (${Math.min(next.count(all), next.of)}/${next.of})` : ''}</p>` : ''}
     </div>
     <div class="end-btns">
       <button class="btn primary" data-go="again">${night.daily ? 'Try it again' : win ? 'Another Night' : 'Again: new twist'}</button>

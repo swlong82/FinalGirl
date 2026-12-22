@@ -7,75 +7,201 @@ are original.** No third‑party game content, art or trademarks are used.
 
 ---
 
-## 1. Research: what makes solo slasher board games work
+## 1. What the design is for
 
-What the genre does well, and what LAST LIGHT takes from it:
+v2.0 rebuilt the game around three questions: *would someone with a short attention span, tapping more or less at random, have a good time? Is a night 20–30 minutes? Is the next night different?*
 
-| Pillar | Why it works on the table | How LAST LIGHT implements it |
-|---|---|---|
-| **Cards are actions *and* currency** | Every card in hand is a choice: play it, burn it for nerve, or burn two to save a roll | **Nerve** (5 a turn) pays for cards; discard any card for +1; discard 2 to buy a partial die up |
-| **A deck you build, not one you draw** | Planning ahead beats luck of the draw | Open **tableau** of card piles; buy as many as leftover nerve allows (only three basics are free); cards used this turn are locked until Planning ends |
-| **Fear as a mechanical spiral** | Panic makes you worse, which makes things scarier | **Horror Level** sets your dice (Midnight Show 4/4/4/3/3/2/2); past the top it feeds his bloodlust |
-| **Push‑your‑luck dice with soft failure** | Tension at every roll, but the player always has an out | 5–6 hit, 3–4 partial, 1–2 miss; every card has 2+ / 1 / fail outcomes, and failures can hurt |
-| **The killer as an AI, not a player** | Readable but relentless | Data‑driven **behavior** (target → move → attack) per killer; a different Finale behavior |
-| **Victims as a moral clock *and* his power source** | Saving people competes with saving yourself | Each kill = +1 **bloodlust**, which sets his move and attack; survivors are attacked **before** you |
-| **A finite night with a climax** | A movie‑shaped arc | 10 **Terror** cards, one per turn; when they run out the **Finale** begins |
-| **Nobody stays dead the first time** | "He gets back up" is the genre | Both sides carry a hidden **final‑health token**: a number revives (and ends the phase), blank kills |
-| **Rescue pays you back** | Heroics should make you stronger | **Rescue slots** with rewards; fill them all to unlock the heroine's ability |
-| **Mix‑and‑match boxes** | Replayability from combinations | Killer, location and heroine packs are independent data; 100 killer × location pairings |
-| **Lore‑as‑mechanic** | Discovery is rewarding | Lore items tell his story and add +1 damage to every hit that lands |
-
-UX lessons from digital board‑game ports (good ones and bad ones):
-
-- Show what's possible **before** the player clicks: every card shows its cost, its dice and all three outcomes; reachable locations glow while a move resolves.
-- Never hide the killer's reasoning: his behavior line, his next target and his move/attack are always on screen, and his turn ends in a readable summary.
-- Dice must feel physical and give agency: a tumble animation, partials glow gold, and clicking a partial offers the 2‑card buy‑up.
-- Teach in context: a 16‑step guided first night, plus one‑time tips when partials, reactions or Planning first come up.
-- Respect the player: autosave every action, undo for anything that didn't roll dice, keyboard shortcuts, mobile layout.
-
-## 2. Core loop (one turn)
-
-Every turn has five phases, always in this order:
-
-| Phase | What happens |
+| Goal | What it means here |
 |---|---|
-| **1 · Action** | Play action cards from your hand (pay nerve, make a Horror Roll, resolve the band). Use items and your ability. Discard any card for +1 nerve. If nerve goes below zero, the current card finishes and the phase ends (and nerve can't climb back above zero this turn). |
-| **2 · Planning** | Buy cards from the tableau (the in‑game **shop**, grouped on shelves by job) with leftover nerve, as many as you can afford (hand limit 10). Only the three basics (Walk, Look Around, Duck) cost 0 and can be taken even in nerve debt. Nerve resets to 5. Cards played or discarded this turn go back to their piles, not your hand. |
-| **3 · Killer** | He resolves his behavior instruction, then a Terror card is drawn (none once the Finale is in play). Reactions can be played against attacks on you. |
-| **4 · Panic** | If anyone died this turn, survivors in his location each roll a d6 on that location's panic table. |
-| **5 · Upkeep** | Reveal the Finale if the Terror deck is empty; one survivor wanders in at least 2 steps from him (until the supply of 16 runs out); the location rule, ongoing Events, his power and the Finale resolve their upkeep; you may rearrange items. |
+| **One thing to do** | The next good tap glows, and one line above the buttons says the goal and why. Nothing else asks to be read. |
+| **Every lit tap helps** | Nothing lit is a trap: walking, searching, hitting and every card do what they say, a missed Hit still scratches him, and nerve you forget to spend protects you. |
+| **Few numbers** | Health, nerve (3 or 4 a turn), horror. One line of text per card, upgrade, twist and item. |
+| **He plays by visible rules** | Where he goes next, how far and how hard he hits are always on screen, and his turn plays out on the map before you are told what it did. |
+| **A film‑shaped night** | Three acts. He goes down and gets back up; the last time, one of you doesn't. |
+| **Saving people is how you win** | Rescues are the main source of upgrades, so the kind thing and the smart thing are the same thing. |
+| **No two nights alike** | 10 killers × 10 places × 12 heroines × 13 twists, 29 upgrades in 6 families, goals that unlock twists and keepsakes, and one shared Daily Night. |
 
-**Win:** he dies. **Lose:** you die. **Both in the same resolution:** you win. There is no dawn.
-**Score:** win bonus + 15 per survivor saved − 5 per survivor slain + 5 per remaining health + 5 per Terror card left.
+What went: the Shop, the planning phase, the ten‑card hand, partial dice bought with cards, rescue slots, final‑health tokens, hand slots and the backpack. Each was interesting on a table with time to think; together they were the reason new players stopped reading. The v1 rules are in the git history.
 
-### Horror Rolls
-- Dice = the Horror track for your difficulty, plus card, heroine, item, Event and Resolve bonuses (minimum 1).
-- **5–6** success, **3–4** partial, **1–2** nothing. **One** partial per roll can be bought up to a success by discarding 2 cards (buying up every partial made 4 of 6 faces successes: 89% best band and 1% fail at 4 dice).
-- Two or more successes → the card's **great** band; exactly one → **good**; none → **fail**. Bands are effect lists (move, search, damage, heal, horror, nerve, block, hide, rally…).
+## 2. Rules
+
+### Your turn
+You have **nerve** (4 on Matinee, 3 otherwise). Do things in any order:
+
+| Action | Cost | What it does |
+|---|---|---|
+| **Walk** | 1 a step | To a place next door. Up to 2 survivors there come along (never into his place). Walking onto an **exit** saves everyone with you. |
+| **Search** | 1, once a turn | Shows 2 items; keep 1. Only where there's a magnifying glass. |
+| **Hit** | 1, once a turn | Roll dice; see below. Grows with your weapon, his secrets and your upgrades. |
+| **Trick card** | 0–2 | One use. Hold up to 4. |
+| **Ability** | free, once a turn | Yours after 3 rescues. |
+| **The place** | 0–1 | Whatever the location offers: answer the phone, stoke the fire, swap the shutters. |
+| **Item** | free | Lit items can be used; everything else in the bag works by itself. |
+
+The turn ends by itself when nothing useful is left. Each nerve left over blocks 1 damage, up to 2.
+
+### Rolls
+Horror sets your dice. **5–6 hits.** If one die short of a hit shows 3 or 4 you can **push it**: it counts, for 1 horror. A Hit does 3 with two or more hits, 2 with one, and 1 with none.
 
 | Horror | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|---|
-| Matinee | 4 | 4 | 3 | 3 | 2 | 2 | 2 |
-| Midnight Show | 3 | 3 | 3 | 2 | 2 | 2 | 2 |
-| Nightmare | 3 | 3 | 2 | 2 | 2 | 2 | 1 |
+| Matinee | 5 | 5 | 4 | 4 | 3 | 3 | 3 |
+| Midnight Show | 4 | 4 | 4 | 3 | 3 | 2 | 2 |
+| Nightmare | 4 | 3 | 3 | 3 | 2 | 2 | 1 |
 
-One die fewer than v1.0.8 at every level, but never below 2 (Nightmare's horror 6 excepted), so a card's best band is always reachable; a 1‑die floor let failed rolls spiral horror into bloodlust.
+### His turn
+He goes for the closest person, moves, and attacks: survivors standing with you are hit before you are. When he attacks you, you can answer with a Dodge or a Counter. Then one thing happens (a Terror card: his, or good luck), frightened people run, someone new may turn up, and the location does its thing. You see the result on one screen and **pick 1 of 3 cards** for the next turn; the three always do different jobs.
 
-Horror pushed past 6 adds that much bloodlust; horror pushed below 0 gives that much nerve.
+**Bloodlust** rises when he kills and as the night goes on; it sets how far he moves and how hard he hits.
 
-### Action cards
-**Light vs heavy attacks.** Shove and Swing are *light*: weapons, lore and focus don't add to them (the spec lets a weapon restrict which cards it modifies). Full Swing, Desperate Strike and Counter are where gear pays off. Every card shows its dice, and hovering the number (or looking at the dice tray) shows where each die comes from: "5 dice: horror 2 gives 4, Resolve +1".
+### Three acts
+| Act | Lasts | His bar (share of his health) | Starts with |
+|---|---|---|---|
+| One | 6 turns | 36% | |
+| Two | 7 turns | 55% | heal, horror −2, an upgrade, his power |
+| Finale | until one of you is dead | 140% | the same, and he hunts only you |
 
-Six starters begin in your hand, but only three are free: **Walk** (move), **Look Around** (search) and **Duck** (the one defense, since only reactions stop a hit). That is the spec's zero‑cost safety net: whatever happens, she can always rebuy a way to move, search and duck. **Hurry**, **Shove** and **Steady Yourself** start in hand but cost 1 nerve to play and to rebuy, so playing a card is never free twice. Shove is a break‑away (great: 1 damage and move 1; good: move 1), so it no longer competes with Swing. Run (2), Deep Breath (2) and Scream (1) were repriced to sit above their starter versions. Everything else is a face‑up pile in the tableau: Run, Sprint, Slip Away, Search, Ransack, Swing, Full Swing, Desperate Strike, Psych Up, Steady Hands, Hide, Barricade, Catch Your Breath, Deep Breath, Adrenaline, Over Here!, Scream, and the reactions Brace, Dodge and Counter. (The old free Instinct deck and the Bleeding/Panic junk cards were folded into this one economy.)
+Empty his bar in Act One or Two and he's **knocked down**: an upgrade (first time each act; an item after that), one quiet turn, and he's back at his lair, tougher. In the Finale he stays down, and you win. If you both fall at once, you win.
 
-### Survivors, rescue and panic
-- When you leave a location, up to 2 survivors there follow you (Tess: 3). They never follow you into his location.
-- Standing on an **exit** at any point of your Action phase (passing through counts) rescues every survivor with you. Each rescue fills your next **rescue slot** and pays its reward (heal, nerve, calm, an item, or Resolve: +1 attack die for the night). With every slot full your **ability** unlocks (once per turn); further rescues pay the repeat reward.
-- His attacks hit survivors in his location before you, one per attack. Each kill: +1 bloodlust, and survivors left in any enemy's location panic at the end of the turn.
-- **Panic tables** are written into every location (all 58): face 1 freezes (faces 1–2 in a couple of rooms per map where people hide), and the other faces lean toward neighbors that are closer to an exit. They can be hand-tuned per location in the pack.
+**Last breaths:** when a blow should kill you, you get up on a few health, hit him hard and throw him back. Matinee has 3, Midnight 1, Nightmare none.
 
-### Named survivors (special NPCs)
-Each location has one named survivor, brought in by one of its Terror cards. They follow every survivor rule (follow you, count toward the limit of 2, panic, get rescued, get killed) except one printed exception:
+### Upgrades
+Pick 1 of 3 at **1, 4, 8 and 12 saved**, at each act break, and at the first knockdown of an act: about 7 in a careful night. They last all night. Every one is good alone, two from a family are better together, and the draw leans toward families you already have.
+
+| Family | Upgrades |
+|---|---|
+| **Fighter** | Heavy Hands (Your Hits deal +1) · One-Two (Hit twice a turn) · Killer Instinct (+2 dice when you attack) · Payback (When he hurts you, your next attack deals +2) · Big Finish (In the Finale, your Hits deal +2) |
+| **Runner** | Quick Feet (1 free step every turn) · Hit and Run (When you attack: 1 free step, and his next blow does 1 less) · Head Start (End a turn away from him: +1 nerve next turn) · Shadow (End a turn alone and away from him: you’re hidden) |
+| **Protector** | Follow Me (1 more survivor can follow you, and blows do 1 less while anyone’s with you) · Big Heart (+2 health, and every rescue heals you 1) · On a Roll (Every rescue gives you +2 nerve) · Loud Voice (Every turn, 1 survivor next door runs to you) · For All of Them (Your Hits deal +1 for every 4 people you’ve saved) |
+| **Builder** | Rigged (Each time he batters a barricade, he takes 3) · Sharp Wire (Your tripwires deal +4) · Home Alone (Searching a place leaves a tripwire there) · Dug In (Every turn, a barricade goes up where you stop) |
+| **Nerve** | Nerves of Steel (+1 nerve every turn) · Cool Head (Ignore the first horror each turn) · Ice Water (While horror is 2 or less, your Hits deal +1) · Running on Fear (While horror is 4 or more: +2 nerve every turn) · Push Through (Pushing a roll costs no horror) · Tough as Nails (+3 health) |
+| **Finder** | Keen Eye (Searching shows 2 more items) · Both Hands Full (Keep 1 more item every search) · Packrat (Your Hits deal +1 for every 4 items you carry) · Waste Not (Things you find work twice as often) · Up Your Sleeve (1 more card to choose from every turn) |
+
+### Trick cards
+| Card | Nerve | Does | Copies |
+|---|---|---|---|
+| Sprint | 1 | 3 free steps. | 3 |
+| Run for It | 1 | Straight to the nearest exit, with everyone here. | 2 |
+| Adrenaline | 0 | +2 nerve. | 2 |
+| Full Swing | 2 | A big hit: 1, 3 or 5 damage. | 3 |
+| Cheap Shot | 1 | 2 damage. Can’t miss. | 3 |
+| Kick Him Back | 1 | 1 damage and he goes 2 back. | 2 |
+| Throw Something | 0 | 2 damage, from up to 1 step away. | 2 |
+| Psych Up | 0 | Your next attack this turn deals +3. | 2 |
+| Gang Up | 1 | 1 damage, +1 for each survivor with you. | 1 |
+| Dodge | 0 | When he attacks: he misses. | 4 |
+| Counter | 0 | When he attacks: block 1, hit back for 3. | 3 |
+| Trip Him | 1 | He loses his next move. | 2 |
+| Hide | 1 | Hidden for his turn. In the same room, he may still find you. | 2 |
+| Barricade | 1 | Block this place: costs him 3 moves. | 2 |
+| Tripwire | 1 | Set it here. Next enemy in: 4 damage, and he stops. | 3 |
+| Catch Your Breath | 1 | Heal 3. | 3 |
+| Deep Breath | 0 | Horror −3. | 2 |
+| Over Here! | 0 | 3 survivors next door run to you. | 2 |
+| Everybody Out! | 1 | Every survivor takes 1 step to an exit. Any who reach it are out. | 2 |
+| Make a Noise | 0 | He walks 2 steps back toward his lair. | 2 |
+| Ransack | 1 | Look at 4 items here, keep 2. | 3 |
+
+### Twists
+One a night, shown at the top. Locked ones join the draw when their goal is met.
+
+| Twist | What changes | From |
+|---|---|---|
+| Blood Moon | Everyone hits harder: you +1, him +1. | open |
+| Full House | 4 more people are here tonight. | open |
+| Slow Burn | He moves 1 slower, but his blood is already up. | open |
+| Garage Sale | Searching shows 2 more items. | open |
+| Wide Awake | +1 nerve every turn, and you start out scared. | open |
+| Early Show | Acts One and Two are a turn shorter. Start with an upgrade. | open |
+| One Way Out | One exit is locked until Act Two. | Good Neighbor |
+| Boarded Up | Three places are already barricaded. | Roll Credits |
+| Somebody Got Here First | Three tripwires are already set. | Early Lead |
+| Bad Company | Every act, he brings a friend. Start with an upgrade. | Midnight Movie |
+| Old Wound | He starts 3 health down. You start 1 down. | Repeat Offender |
+| Full Pockets | Start with 2 more cards. | Stay for the Ending |
+| Lights Out | You only see him from 2 steps away or closer. | Last One Standing |
+
+### Goals and keepsakes
+Heroines, killers and places are open from the start. Goals add twists to the draw and **keepsakes** to choose from (one small thing you bring along). What's unlocked is worked out from the list of finished nights in the browser (`src/meta/goals.ts`), so there is nothing to sync.
+
+| Goal | How | Unlocks |
+|---|---|---|
+| Good Neighbor | Save 5 people in one night. | Twist: One Way Out |
+| Stay for the Ending | Reach the Finale 3 times. | Twist: Full Pockets |
+| Early Lead | Knock him down in Act One. | Twist: Somebody Got Here First |
+| Not a Scratch | Finish Act One without losing any health. | Keepsake: Lucky Coin |
+| Roll Credits | Win a night. | Twist: Boarded Up · Keepsake: Pocket Knife |
+| Everybody Out | Save 8 people in one night. | Keepsake: Good Sneakers |
+| Specialist | End a night with 4 upgrades from one family. | Keepsake: Packed Bag |
+| Midnight Movie | Win on Midnight Show. | Twist: Bad Company |
+| No One Left Behind | Save 10 people in one night. | Keepsake: Fishing Line |
+| Repeat Offender | Beat 3 different killers. | Twist: Old Wound |
+| Untouchable | Win without needing a last breath. | the tick |
+| Regular | Play the Daily Night 3 days in a row. | the tick |
+| Ensemble Cast | Win with 6 different heroines. | the tick |
+| Franchise | Beat all 10 killers. | the tick |
+| Last One Standing | Win on Nightmare. | Twist: Lights Out |
+
+**The Daily Night** is worked out from the date, so it is the same killer, place, heroine, twist and dice for everyone, always on Midnight Show. The first finish counts; later tries are practice. *Share* copies a short text result with no spoilers.
+
+**Score:** 15 per person saved − 5 per person killed; a win adds 100, 5 per health, 20 per last breath left and 5 per turn under 18; a loss adds 20 per act survived.
+
+### Heroines
+| Heroine | Level | Health | Always | Ability (at 3 saved) |
+|---|---|---|---|---|
+| Rosa Ibarra | Easy | 7 | 1 free step every turn. | Hot Butter: 2 damage, if he is here. |
+| June Okafor | Normal | 10 | Searching shows 1 more item. | Head Count: Horror −2. With survivors here, +1 nerve too. |
+| Margo Kessler | Normal | 9 | Weapons never run out, and barricades hold 1 more. | Jury-Rig: Set a tripwire where you stand (3 damage). |
+| Tess Lindqvist | Normal | 13 | 1 more survivor can follow you. | Whistle: 2 survivors next door run to you. |
+| Ivy Marchetti | Normal | 8 | Ignore the first horror each turn. | Never Split Up: With survivors here: +2 nerve. Alone: horror −2. |
+| Sunny Halvorsen | Normal | 9 | Never cold, hides better, and +1 die when she attacks. | Traverse: 2 free steps. |
+| Dee Castillo | Normal | 7 | Every blow does 1 less. Answering a phone is free. | Cue the Jingle: He walks 2 steps back toward his lair. |
+| Nora Whitcomb | Normal | 12 | Traps never hurt you, and calls bring 1 more survivor. | Buddy System: With survivors here: +1 nerve, horror −1. Alone: 2 next door run to you. |
+| Bea Calloway | Normal | 11 | Shutters never stop you, and barricades hold 1 more. | Lockdown: Barricade every place next to you. |
+| Lou Ann Pickett | Easy | 7 | Keep 1 more item every search. | Bottomless Cup: Heal 1. |
+| Roxy Delgado | Easy | 7 | Your Hits deal +1. | Jam: 2 free steps. |
+| Mae Dunleavy | Hard | 6 | +1 die when you attack, and the corn never hides him. | Hayloft: Hide, unless he’s right here. |
+
+### Locations
+| Location | Rule | Effect |
+|---|---|---|
+| The Holloway Drive-In | Intermission | Every 5th turn the projector stops for intermission: horror −1. |
+| The Gullhaven Tide Cabins | The Tide | The tide turns every few turns. At high tide, each step onto the shore costs 1 extra nerve. |
+| Saint Agatha's — West Wing | Rolling Blackouts | The power fails every 3rd turn. In the dark, searching shows 1 item fewer, hiding is safer, and he moves 1 farther. |
+| Kettle Peak Lodge | Whiteout | End a turn outdoors and you get colder. At 2 cold you lose 1 nerve a turn; at 3 you lose 1 health. A fire warms you up. |
+| KXRL 1340 AM — Hilltop Studio | Request Line | Every turn a phone (☎) rings somewhere. Answer it there (1 nerve, horror +1). If nobody does, a survivor turns up there and he walks 2 steps toward it. |
+| Camp Tamarack | The Campfire | While the Fire Circle (🔥) burns, nobody can hurt anyone in it. It burns down 1 every turn: stoke it there for +2 (1 nerve). In the Finale, the rain puts it out. |
+| Starlite Galleria | Security Shutters | Red and blue shutters take turns: one set is always down. A closed shutter stops you and survivors, never him. Swap them at the Security Office (1 nerve). |
+| The Paloma Motor Court | The Last Bus | The night bus stops at the shelter (🚌) every 3rd turn. That turn it’s an exit, and everyone waiting there gets on, with you or without you. |
+| Rollerdrome Skateland | The DJ’s Set | A new song every turn. FAST: 1 free step for you, he moves 1 farther. COUPLES: good for hiding. STROBE: he hits 1 harder. Skip a song at the DJ Booth (1 nerve). |
+| Harrow Farm Corn Maze | The Corn | In the corn (🌽) you only see him from 1 step away. Climb the Grain Silo to look out over the maze (free). |
+
+### Killers
+| Killer | Health | Help | Power (from Act Two) |
+|---|---|---|---|
+| The Projectionist | 53 | Charred Patrons: 2 health, move 1, attack 1 | Wrapped in Celluloid: He winds strips of film around his arms like bandages. A shield of 6; while it holds, his attacks deal +1. |
+| The Tidewife | 53 | Drowned: 1 health, move 1, attack 1 | Barnacled Skin: Her hands are crusted with shell. A shield of 6; while it holds, she heals 1 every turn. |
+| The Anesthetist | 43 | Sleepwalkers: 1 health, move 1, attack 1 | Rubber Apron: He ties on a heavy apron and the ether follows him. A shield of 6; while it holds, she loses 1 nerve every turn. |
+| The Snowblind | 55 | Buried Skiers: 2 health, move 1, attack 1 | Frost Rime: Ice builds up over his parka like armor plate. A shield of 10. |
+| The Caller | 52 | Listeners: 1 health, move 2, attack 1 | Wrapped in Cable: He winds microphone cable around his chest, layer after layer. A shield of 6; while it holds, he moves +1. |
+| The Trapper | 54 | Trap Hounds: 1 health, move 2, attack 1 | Winter Coat: A coat of stitched pelts, stiff as armor. A shield of 8. |
+| The Window Dresser | 53 | Mannequins: 2 health, move 2, attack 1 | Under Glass: He steps inside a display case and comes out glazed, hard as porcelain. A shield of 8. |
+| The Night Manager | 62 | Housekeepers: 1 health, move 1, attack 1 | Do Not Disturb: She hangs the card on her own door and locks herself in her housecoat of quilted pink. A shield of 8. |
+| The Mirrorball | 51 | Rink Rats: 1 health, move 2, attack 1 | Spotlight Dance: The spotlight swings to him and his suit blazes. A shield of 6; while it holds, every turn she spends next to him costs her horror +1. |
+| The Harvestman | 52 | Scarecrows: 2 health, move 1, attack 1 | Stuffed with Straw: Blades go in and come out clean. A shield of 8. |
+
+The five from Season 2 also have a signature mechanic that works on any map:
+
+| Killer | Mechanic | Effect |
+|---|---|---|
+| The Trapper | Trapline | He leaves a steel trap everywhere he walks (3 at most). Step in one and you lose 1 health. |
+| The Window Dresser | The Display | His mannequin shows where he strikes next: he appears beside it and attacks. If nobody is there, he goes after the closest. A barricade there keeps him out. |
+| The Night Manager | Room 13 | She doesn’t kill survivors: she drags them to her lair alive (3 at most). Get there within 2 turns to free them all. |
+| The Mirrorball | Reflections | He feeds on your fear. At horror 5 he moves 1 farther; at 6 he hits 1 harder and heals. |
+| The Harvestman | Only When You Move | He moves exactly as far as you walk each turn (1 to 4 steps). Stand still and he only creeps. |
+
+### Named survivors
+Each location has one, brought in by a card. They follow every survivor rule except one:
 
 | Location | Named survivor | Exception | Rescued | Killed |
 |---|---|---|---|---|
@@ -90,10 +216,9 @@ Each location has one named survivor, brought in by one of its Terror cards. The
 | Rollerdrome Skateland | Disco Dan, the DJ | loud: the killer's next target is his noise | horror −2 | horror +1, bloodlust +1 more |
 | Harrow Farm | Old Jessup, the Hired Man | wanders to a neighbor every Upkeep | draw 1 item, horror −1 | horror +1, bloodlust +1 more |
 
-A rescued named survivor fills a rescue slot *and* pays their own reward. Named survivors follow you before the crowd does, unless you tell one to stay put (the toggle next to their name while you move).
 
-### Minions (subordinate enemies)
-Every killer brings help. Minions have their own health, move, attack and target rule, a token limit (extra spawns are ignored), and act before or after the killer in the Killer phase. When an effect makes "the enemies" act and says nothing else, minions go first.
+### Minions
+Every killer brings help: their own health, move, attack and target rule, 2 at most on the map.
 
 | Killer | Minions | Stats | Targets | Order |
 |---|---|---|---|---|
@@ -108,19 +233,8 @@ Every killer brings help. Minions have their own health, move, attack and target
 | The Mirrorball | Rink Rats (*Rink Rats*) | 1 health, move 2, attack 1, max 2 | her | before him |
 | The Harvestman | Scarecrows (*Off Their Poles*) | 2 health, move 1, attack 1, max 2 | closest survivor | after him |
 
-- With the killer **and** minions in reach, an attack must choose: him, or the minions. Never both.
-- Against minions, the damage (plus a weapon, not lore) is divided between the minions in your location: you assign it with +/− per minion (a sensible split is pre-filled); unassigned or overkill damage is lost. You're only asked when the split matters.
-- Survivors will follow you into a location with minions, just not one with the killer. Minion kills feed bloodlust and trigger panic like his.
-- Minion attacks on you can be answered with reactions; Counter hits whoever is attacking.
 
-### The killer
-- **Behavior** (data): `target` (closest survivor, you, or whoever is closest), `hunt` (move his Movement Value along a shortest path; stops on arrival), `attack` (n separate attacks). Ties go to the group with the most survivors, then to the tie‑break policy.
-- **Bloodlust track** (8 levels): each level sets move/attack and may trigger an effect. At level 4 his **power** is revealed (temporary health that soaks damage first, plus an ability); past the top, each increase triggers the track's maximum effect.
-- **Finale** (when the 10 Terror cards are gone): an immediate effect, a new behavior, +1 attack, his power revealed if still hidden, and +1 bloodlust every Upkeep after.
-- **Final‑health token:** drawn at setup. A number means he gets back up with that much health (his "revive" moment) and the current phase ends; blank means he's dead.
-
-### Items
-Two hand slots; two‑handed items fill both. The backpack holds anything, but items that need hands don't work from it. Rearranging is allowed only when you gain an item and during Upkeep. Each search location has its own face‑up item pile (4 cards; his lore is always dealt in); searching draws and keeps per the card, and the rest go back on top face up. Weapons add damage to an attack that deals at least 1; ranged weapons let attack cards reach him 1 location away.
+When he and his minions are both in reach, you choose who to hit.
 
 ### Tie‑break policy
 When the rules leave a genuine tie (equally close targets with as many survivors, equally short routes, or a named survivor standing with the crowd when he attacks), the policy chosen in Settings decides and the Script logs it:
@@ -134,105 +248,35 @@ When the rules leave a genuine tie (equally close targets with as many survivors
 
 Comedic ties also log a pratfall ("He walks face‑first into a hanging sign, recovers, and pretends that was the plan.").
 
-### Location rules (one per location)
-| Location | Rule | Effect |
-|---|---|---|
-| Holloway Drive‑In | Intermission | Every 5th turn, in Upkeep: horror −1 |
-| Gullhaven Tide Cabins | The Tide | Turns every 4 turns; at high tide, entering a shore location costs +1 nerve |
-| Saint Agatha's | Rolling Blackouts | Turns 3–4, 7–8, 11–12: search −1 die, hide +1 die, he moves +1 |
-| Kettle Peak Lodge | Whiteout | End a turn outdoors: cold +1 (lose 1 health at 3); by a fire: thaw; at 2+ cold: −1 nerve per turn |
-| KXRL Hilltop | Request Line | A phone rings each turn; answer it (1 nerve, horror +1) or a survivor appears there and he takes 2 steps toward it |
-| Camp Tamarack | The Campfire | The Fire Circle is a **haven** while it burns: no killer or minion can step in (they route around it and can't target anyone inside). Fuel 3, −1 every Upkeep; stoke it there for +2 (3 at most; 1 nerve, once a turn). The Finale's rain puts it out for good |
-| Starlite Galleria | Security Shutters | Two sets of gated passages (red, blue). One set is down at a time and they swap every Upkeep; a down shutter blocks her, her followers, calls and panicking survivors, never him. Override at the Security Office (1 nerve, once a turn). Either set leaves the map connected (a test checks) |
-| Paloma Motor Court | The Last Bus | The Bus Shelter is an exit only on turns 3, 6, 9…; when the bus leaves at the end of her Action phase, everyone waiting there is rescued, with or without her. The Highway Shoulder (next to her lair) is always open |
-| Rollerdrome Skateland | The DJ's Set | Three songs in turn, one per turn: **Fast** (her first move each turn +1; he moves +1), **Couples Skate** (hide +1 die, search −1 die), **Strobe** (dazzled: her reactions −1 die; he hits +1). Strobe is the one to skip. Skip the song at the DJ Booth (1 nerve, once a turn) |
-| Harrow Farm | The Corn | In a corn location more than 1 step from her, he is **hidden**: the map shows where she last saw him, the log stops naming where he goes, and *next* reads "?". Look out from the Grain Silo (free, once a turn) to see him until the turn ends. Hide rolls +1 die in the corn |
-
-### Killer mechanics (Season 2)
-Every Season 2 killer has one signature mechanic (`KillerPack.gimmick`). Like everything else in a killer pack, it never names a location's nodes, so it works in all ten locations.
-
-| Killer | Mechanic | Effect |
-|---|---|---|
-| The Trapper | Trapline | Each time he moves, a steel trap is left where he was (3 at most; the oldest is pulled up). Stepping in costs 1 health and ends the move. Some Terror cards and bloodlust 5 set a trap next to her |
-| The Window Dresser | The Display | His behavior is two steps: strike at the mannequin posed last turn (he appears there wherever he was, then attacks; with nobody there he hunts the closest at full move: since v1.1.1, so simply stepping off his mark no longer makes him whiff), then pose a new one where the closest people are. A barricade on the posed location keeps him out; a lure or teleport knocks the mannequin over. With no mannequin out he hunts normally |
-| The Night Manager | Room 13 | Her attacks on survivors take one to her lair alive (bloodlust +1, at most 3 held; beyond that they die). A captive dies at the end of the second turn after (horror +1; v1.1.1 dropped the second bloodlust, which snowballed her in playtests). Reaching the lair frees them all as ordinary survivors at the lair. Minions still kill |
-| The Mirrorball | Reflections | Her horror 5+: he moves +1. Horror 6: he hits +1 and heals 1 every Upkeep. His power adds horror +1 each Upkeep she spends next to him |
-| The Harvestman | Only When You Move | His move is the number of steps she walked this turn (at least 1, at most 4), replacing his bloodlust move; Finale, power, Events and the location still add |
-
-### Heroine traits (Season 2)
-| Heroine | Trait | Engine key |
-|---|---|---|
-| Nora Whitcomb, the Camp Counselor | Traps never hurt or stop her; calls bring 1 more | `trapSense`, `rallyBonus` |
-| Bea Calloway, the Security Trainee | Shutters never stop her or her followers; barricades +1; Lockdown barricades every neighbor | `gateKeys`, `barricadeStrength`, `barricade at: 'around'` |
-| Lou Ann Pickett, the Night-Shift Waitress | Three hand slots | `handSlots` |
-| Roxy Delgado, the Jammer | Light attacks +1 damage; move cards +1 die; Jam = move 2 | `lightBonus`, `moveDice` |
-| Mae Dunleavy, the Farm Girl (Hard) | The corn never hides him; attack cards +1 die; Hayloft hides her even with him there | `cornSight`, `attackDice` |
-
-Each location also has three ongoing **Event** cards (one revealed at setup), two **setup cards** (each puts 2 survivors on three spots, so 6 are on the board at the start; 16 in the supply, and one more arrives every Upkeep), two exits and four search locations.
-
 ### Difficulty
-| Mode | Nerve | Horror track | Her token | His token | His health |
-|---|---|---|---|---|---|
-| Matinee | 6 | gentle | 1–3 | 0, 0, 2, 3 | −2 |
-| Midnight Show | 5 | standard | 0–3 | 0, 2, 3, 4 | printed |
-| Nightmare | 4 | harsh | 0, 1, 1, 2 | 2, 2, 3, 4 | +1 |
+| | Matinee | Midnight Show | Nightmare |
+|---|---|---|---|
+| Nerve a turn | 4 | 3 | 3 |
+| Last breaths (health back, damage to him) | 3 (4, 22) | 1 (3, 12) | 0 |
+| Health back between acts | 4 | 2 | 1 |
+| His bars | ×1.2 | ×1 | ×1 |
+| Added to each bar per knockdown (Act One / Two / Finale) | 8 / 12 / 45 | 3 / 3 / 9 | 3 / 3 / 9 |
+| Extra damage by act | 0 / 1 / 2 | 0 / 1 / 1 | 0 / 1 / 1 |
+
+The knockdown numbers are what keeps a Matinee honest: a player who is running away with it meets a bigger Finale, a player who is only tapping around barely notices.
 
 ### Balance
-`src/engine/bot.ts` is a rule‑aware heuristic player: it buys a balanced hand in Planning, buys partials up on important rolls, reacts to attacks, shuttles survivors to exits, searches, and hunts him once armed. `npm test` fuzzes all 25 killer × location pairings with every heroine. For the full report:
+Three simulated players (`scripts/pace.test.ts`): *careful* always does what glows; *half‑attentive* does so about half the time and otherwise taps something lit; *random* taps anything lit.
+
+| | Careful | Half‑attentive | Random | Minutes (p10 / median / p90, careful) |
+|---|---|---|---|---|
+| **Matinee** | 74% | 56% | 11% | 23 / 26 / 30 |
+| **Midnight Show** | 40% | 3% | 2% | 20 / 24 / 27 |
+| **Nightmare** | 10% | | | 16 / 22 / 26 |
+
+300 nights each (Midnight careful: 1,200; Midnight random: 150). On Matinee even the random player reaches the Finale in 98% of nights. **Minutes are a model** (seconds per tap and per decision, set by hand), not a stopwatch. The game records real play time in Box Office; trust that over this table.
+
+Spread on Midnight Show, careful, 1,200 nights (`scripts/tune.test.ts`): killers 32–51%, locations 32–48%, heroines 32–57% (Roxy and Rosa highest, both marked Easy), twists 29–55% (Wide Awake kindest, One Way Out harshest). A single heroine or twist has only about 100 nights behind it, so read those as ±10.
 
 ```
-SCRIPTS=1 N=10 npx vitest run balance
+SCRIPTS=1 D=story PLAYER=half npx vitest run pace
+SCRIPTS=1 PART=0 PARTS=4 npx vitest run tune     # and PART=1..3, side by side
 ```
-
-Bot results on Midnight Show (a careful human should beat these):
-
-| Location | Killed him | Turns | Reached Finale |
-|---|---|---|---|
-| Holloway Drive‑In | 50% | 10.5 | 55% |
-| Gullhaven Tide Cabins | 34% | 10.9 | 57% |
-| Saint Agatha's | 22% | 11.6 | 69% |
-| Kettle Peak Lodge | 30% | 11.1 | 57% |
-| KXRL Hilltop | 31% | 12.0 | 43% |
-| **All** | **33%** | **11.2** | **56%** |
-
-**Tuning pass (v1.1.1).** Balance is now measured with independent seeds per (location, killer, heroine, run): the old script built seeds from id lengths, so heroines and killers shared them and per-killer numbers swung by ±10 between reports. `SCRIPTS=1 N=5 npx vitest run tune` prints a compact table (`SEED=` picks another seed set). Bot, Midnight Show, 6,000-game runs on independent seed sets (the *after* column is the release build, two seed sets, after the playtest fixes):
-
-| | Before (v1.1.0) | After (v1.1.1) |
-|---|---|---|
-| Overall | 25–26% | **27%** |
-| Killers | 18–35% (Mirrorball 18, Snowblind 35) | **23–31%** |
-| Locations | 21–35% (Holloway 35, Rollerdrome 33) | **23–31%** (Holloway, the starter, highest) |
-| Normal heroines | 16–44% (Dee 16, June 44) | **21–32%** |
-| Easy heroines (Rosa, Tess, Lou) | 21–43% | **30–33%** |
-| Hard heroine (Mae) | 17–19% | **19%** |
-| Matinee / Nightmare | 74% / 5% | 74% / 5% |
-
-What moved: killer health (Snowblind 11 with a 5-point power, Caller 11, Mirrorball, Trapper and Anesthetist 9); Intermission every 5th turn and horror only; one Tire Iron at the Holloway; an unanswered KXRL phone draws him 2 steps; stoking the campfire adds 2; the DJ's fast song boosts only her first move, couples skate no longer slows him, strobe dazzles her reactions; a third one-hand weapon at Saint Agatha, Kettle Peak, Harrow Farm and the Paloma. **Resolve (+1 attack die) is the strongest heroine lever** (one Resolve slot moved Ivy from 21% to 39%), so rescue tracks were reordered: later for Rosa and June, earlier or twice for Dee, Nora, Bea and Tess. June's Head Count gives nerve only with survivors there. Health: Rosa and June 5, Tess and Dee 8, Nora and Bea 9, Mae 7. The tutorial moved to seed 7 so its scripted night survives the new Holloway item pool.
-
-**Season 2 (v1.1)**, all 100 pairings × 12 heroines, 4 seeds each (4,800 games, Midnight Show): **26%** overall, against **27%** for Season 1 content alone with the same seeds (unchanged from v1.0.18). By killer: Projectionist 30%, Tidewife 20%, Anesthetist 21%, Snowblind 42%, Caller 18%, **Trapper 26%, Window Dresser 28%, Night Manager 32%, Mirrorball 21%, Harvestman 23%**. By location: Holloway 43%, Gullhaven 24%, Saint Agatha 18%, Kettle Peak 26%, KXRL 16%, **Camp Tamarack 31%, Starlite Galleria 26%, Paloma 21%, Rollerdrome 30%, Harrow Farm 25%**. New heroines: Nora 22%, Bea 19%, Lou 28%, Roxy 29%, Mae 17% (Hard). Tuning on the way: the Night Manager started at 54% (captures now feed her), the Window Dresser at 48% (an empty scene now sends him hunting), the Mirrorball at 18% (thresholds raised to 5 and 6). The bot now routes with a weighted search around him, traps and posed mannequins instead of refusing any step past him (that refusal let one Season 2 pairing stall forever).
-
-v1.0 numbers by killer: Projectionist 39%, Snowblind 35%, Caller 33%, Anesthetist 31%, Tidewife 29%. Matinee: 79% · Nightmare: 8%. The bot is deliberately weaker than a focused human: playtests found combat easy at a 46% bot rate, so the target is now about a third. `STYLE=rush` runs a bot that ignores survivors and goes straight for him: it wins 26%, so rushing is not the dominant line. Her ability unlocks in 93% of games (turn 3.8 on average), and 4–6 survivors are on the board until about turn 8. Tension report (`SCRIPTS=1 npx vitest run tension`): 71% of games reach 1 health or death, average peak horror 5.1 of 6, about 2 reactions and 7–8 rescues per game.
-
-### Spec alignment (v1.0)
-v1.0 rebuilt the core loop around a generic solo‑survival rules spec. What changed, and what we kept on purpose:
-
-| Spec rule | LAST LIGHT v1.0 |
-|---|---|
-| Action → Planning → Hunter → Panic → Upkeep | Implemented as phases, with an ordered effect queue and explicit player decisions (`pending`) |
-| Time 6, buy from tableau, used cards locked until Planning ends, discard for Time, below‑zero ends phase | Same, under our own name: **Nerve** |
-| Horror Roll: 5–6 / 3–4 partial (2 cards) / 1–2; 2+ / 1 / fail bands | Same |
-| Terror deck of 10 → Finale; no dawn | Same |
-| Bloodlust track sets move/attack, level effects, power reveal, max effect | Same; our old terror escalations became level effects and powers |
-| Hidden final‑health tokens; revival ends the phase; both die → win | Same, for heroine and killer |
-| NPCs follow (2), not into the Hunter; exit rescue → slots → ability | Same |
-| NPCs attacked first; reactions per attack | Same |
-| Elimination‑triggered directional panic | Same; every location has a written d6 panic table |
-| Special NPCs | One named survivor per location, each with one exception, a rescue reward and a death cost |
-| Minions; choose Hunter or minions when attacking; damage split among minions; minions act before the Hunter by default | Same, for the Tidewife and the Anesthetist |
-| 2 hand slots, two‑handed items, backpack, rearrange on gain/Upkeep | Same |
-| Per‑space item piles, top card face up | Same (4 piles of 4) |
-| Tie‑break policy, logged | Player‑adverse, Most plausible, Comedic, plus Unpredictable (seeded) |
-| Kept from LAST LIGHT | Original names and art, location signature rules, lore as +1 damage, barricades, hiding, ranged weapons, Event cards as ongoing modifiers |
 
 ## 3. Architecture
 
@@ -240,23 +284,22 @@ v1.0 rebuilt the core loop around a generic solo‑survival rules spec. What cha
 src/
   engine/      pure, deterministic rules (no DOM)
     types.ts   content schema, runtime state, effects, pending decisions, actions
-    rules.ts   newGame / check / dispatch / effect queue / killer behavior / phases
-    bot.ts     heuristic player (balance sim + in-game hint)
-    coach.ts   the current goal and the reason behind each hint (goal bar, Show me)
-    tutorial.ts staged first night: search, rescue, a dodged attack, a first hit
-    migrate.ts converts v0.9 saves into v1.0 games
+    rules.ts   newGame / check / dispatch / effect queue / his turn / acts; tunables at the top
+    bot.ts     the guide: next good action, the goal and the reason (also plays the simulations)
+    pronoun.ts {he}/{him}/{his} in every text
     rng.ts     seeded RNG (state stored in the save → exact replays)
-  content/     data packs — the only thing an expansion touches
-    actions.ts      the action-card tableau (starters + piles)
-    drive-in/ … dead-air/, camp-tamarack/ … harrow-farm/   LocationPacks
-    projectionist/ … caller/, trapper/ … harvestman/         KillerPacks
-    heroines/       12 heroines: traits, rescue tracks, abilities
+  content/     data packs: the only thing an expansion touches
+    actions.ts  perks.ts  twists.ts      trick cards, upgrades, twists and keepsakes
+    <location>/location.ts  <killer>/killer.ts  heroines/heroines.ts
     registry.ts     Features (killer × location pairs)
-  art/ audio/ ui/  procedural art, WebAudio, grain/particles
-  ui/tutorial.ts   the core tutorial (STEPS) and one-time lessons (LESSONS)
-  main.ts      screens, board, panels, overlays, input, FX
-tests/         engine rule tests + fuzzing
-scripts/       balance and tension reports (SCRIPTS=1)
+  meta/goals.ts     goals, unlocks, the Daily Night, share text
+  ui/lessons.ts     one‑line lessons, shown the first time their moment comes
+  ui/text.ts        plain‑words descriptions of effects
+  ui/game.css       the game screen (desktop, tablet, phone, short phone)
+  art/ audio/ ui/   art with procedural fallbacks, WebAudio, grain and particles
+  main.ts           screens, board, overlays, input, replay of his turn
+tests/         rules, Season 2 mechanics, goals and daily, whole nights, all 100 pairings, art
+scripts/       pace and balance reports (SCRIPTS=1)
 ```
 
 - **Effects are data.** Cards, items, Terror and Event cards, bloodlust levels, behaviors, powers, Finales and rescue rewards are all `Effect[]`. One interpreter runs them through an ordered queue; new effects are pushed to the front, so triggered effects (a bloodlust level, a revival) resolve before the rest of the sequence continues.
@@ -270,13 +313,13 @@ scripts/       balance and tension reports (SCRIPTS=1)
    - **Mixing rule:** killer packs must never name a location's nodes. Use `heroine`, `lair`, `random`, `nearKiller` or `farFromKiller`. A test enforces this.
 2. `src/content/<killer>/killer.ts` exports a `KillerPack`: health, starting horror, the 8‑level `bloodlust` track, `behavior`, `power`, `finale` (with its own behavior), `revive`, optional `minions`, optional `gimmick` (Season 2: traps, pose, captives, fear, stalk), `terror` cards, lore items and quotes.
 3. Register both in `src/content/registry.ts` and add a `Feature`.
-4. Optionally add heroines (`HeroineDef`: traits, rescue slots, ability).
+4. Optionally add heroines (`HeroineDef`: traits, passive, ability).
 5. Art: set `art` keys, add prompts for every new backdrop, portrait, icon, still and item in `scripts/flux/prompts.mjs` (a test lists anything missing), render with `scripts/flux/render.mjs`, and add a procedural fallback in `src/art/` (Season 2's are in `src/art/season2.ts`).
 6. Run `npm test`.
 
 ## 5. Atmosphere & audio
 
-**Tension without clutter (v1.2).** Two rules: never add a panel, and never hide what she needs to plan. *Watch him come*: the engine logs his movement as effects (`kstep` per step or jump, with whether she can see it; `kstrike` before he swings at her; `nearMiss` when his search roll fails on her hiding place or a reaction blocks the whole blow), and the board replays that timeline in order: after a short lead-in his token walks node to node (about 0.56 s a step, with a hold at the end; a footstep that is louder the closer he gets; steps hidden in the corn are only heard), the vignette and music drop away for a beat before a strike, and a near-miss goes slow and grey under a one-line banner. Overlays, the Shop and input wait for the replay; a click skips it; reduced-motion players get it instantly. *The board reacts*: `--near` (0 / .45 / .8 / 1 at three, two, one and zero steps from where she believes he is) closes the vignette; `--sat` drains the map's colour as her health drops; locations at and next to him flicker; with 3 Terror cards or fewer left the clock pulses red and the music box drifts out of tune.
+**Tension without clutter (v1.2).** Two rules: never add a panel, and never hide what she needs to plan. *Watch him come*: the engine logs his movement as effects (`kstep` per step or jump, with whether she can see it; `kstrike` before he swings at her; `nearMiss` when his search roll fails on her hiding place or a reaction blocks the whole blow), and the board replays that timeline in order: after a short lead-in his token walks node to node (about 0.56 s a step, with a hold at the end; a footstep that is louder the closer he gets; steps hidden in the corn are only heard), the vignette and music drop away for a beat before a strike, and a near-miss goes slow and grey under a one-line banner. Overlays and input wait for the replay; a click skips it; reduced-motion players get it instantly. *The board reacts*: `--near` (0 / .45 / .8 / 1 at three, two, one and zero steps from where she believes he is) closes the vignette; `--sat` drains the map's colour as her health drops; locations at and next to him flicker; with 3 Terror cards or fewer left the clock pulses red and the music box drifts out of tune.
 
 - **Visual:** a 24 fps film‑grain canvas with scratch lines, a vignette that reddens and pulses with horror, a projector beam flicker, drifting fog (`feTurbulence`), a screen shake on hits, a red or white flash, and the backdrop turning blood‑red in the Finale.
 - **Location themes:** Drive‑In = A (crickets, projector), Coast = G (waves, foghorn), Hospital = B♭ (fluorescent hum, elevator dings), Snow = E (howling gusts), Radio = C (rain, static, thunder).
@@ -286,6 +329,7 @@ scripts/       balance and tension reports (SCRIPTS=1)
 
 | Phase | Scope |
 |---|---|
+| **v2.0: One long night** | A new game on the same content. Walk, search, hit for 1 nerve each; one‑use trick cards, pick 1 of 3 after his turn; three acts with knockdowns; 29 upgrades, 13 twists, 7 keepsakes, 15 goals, the Daily Night. One voice line and one glowing tap instead of a tutorial. Tuned for 20–30 minutes and for players who don't read |
 | v0.1 | Feature One: 1 killer, 1 location (11 nodes), 5 heroines, 22 events, 16 items, 15 instincts; full UI, audio, saves |
 | **v0.2** | Difficulty modes (Matinee / Midnight Show / Nightmare); undo for deterministic actions; Box Office stats screen; **terror deck** (a killer‑specific escalation card each time bloodlust crosses a multiple of 4); **multi‑phase Finales**; **Feature Two** (*The Tide Cabins*, *The Tidewife*); mix‑and‑match Custom Double Bill picker; per‑killer and per‑location art keys; extra Feature One events and items |
 | **v0.3** | **Feature Three** (*Saint Agatha After Hours*, *The Anesthetist*): 3×3 = 9 killer/location pairings. **Double Bill builder**: shelf of curated posters, killer and location cards, a live poster preview, and a random "Spin the Reel" button. Generic `nearKiller` spawn target, plus a test that keeps killer packs free of location‑specific node references. **Art overhaul**: layered heroine portraits that show injuries and fear, an Anesthetist portrait, a hospital cutaway backdrop, film‑still illustrations on every event and terror card, item icons, VHS feature posters, and ambient particles on the board |
@@ -299,7 +343,7 @@ scripts/       balance and tension reports (SCRIPTS=1)
 | v1.0.3: Tighter nights, clearer numbers | **Economy**: nerve 5 (Matinee 6, Nightmare 4) and at most 4 buys per Planning (5/3), free cards included; Adrenaline costs 1; Steady Hands only rerolls. **Light attacks**: Shove and Swing take no weapon, lore or focus bonus, so heavy attacks are worth their cost; Full Swing's miss costs horror instead of health. Killers 10–12 health, a gentler attack curve, heroines +2 health; Margo's weapons never wear out. **Visibility**: his health bar on his map token and a big segmented health meter in his file; a Horror / dice / nerve block beside your hand that flashes when horror moves; an ascending horror track; every die explained on cards and in the dice tray; buys left shown in Planning |
 | **v1.0.14: Symbols, not words** | Horror, dice, nerve and health are shown as symbols (a staring eye, a bone die, a gold lightning token, a heart) wherever they sit beside a number: the status box, heroine vitals and horror track, card costs and dice, card outcomes (*👁+1*, *+2⚡*), shop meter and pills, End and Shop buttons, peek banner, phone summaries and the tutorial. Every symbol keeps a text label for tooltips and screen readers. They are vector placeholders (`src/ui/symbols.ts`); painted versions are queued in the art pipeline as class *symbol* (`scripts/flux/prompts.mjs`, 4 assets, ~104 neurons) and replace the placeholders in the larger spots once rendered, while tiny inline uses stay vector. |
 | **v1.0.15: Learn by playing** | Feedback: *“graphics and UI are really nice, but it's complicated; the tutorial isn't enough, I still don't know what to do.”* The tutorial opened with six screens and 277 words before the first click, taught the screen rather than the plan, and ended before any fight. **A 10‑second pitch** (Rescue → Power up → Kill him), then **do‑first bubbles** of 20 words or fewer that appear the moment their idea matters (dice on the first roll, the shop at the first Planning, Duck when he first swings), with chapter pips instead of a step count and the panels not yet taught dimmed. **A staged first fight**: he waits in the shed by the exit, steps in and attacks after the rescue, she Ducks it, and on turn 2 her Full Swing with the Tire Iron takes him from 7 to 3 (fixed seed; a test guards the script). **Goal bar** under the map (a slim row in the phone hand bar) that always says what she's after: get them out, rescue a survivor, find a weapon, hunt him, fight, get away, Finale (`src/engine/coach.ts`, read from the same plan the bot plays), with a **GOAL** flag on the target location. **Show me** / Hint (H) now rings the exact card, location or button and says *why* in a callout (*“Play Walk. Rescue a survivor: head for Parking Rows A.”*); the shop says what the hand is missing for next turn. On phones, tutorial bubbles dock to a screen edge instead of covering full‑screen panels, targets under the hand bar are scrolled into the clear, and the items sheet no longer pops over the hand mid‑tutorial. **Newcomer playtest** (an agent playing someone who skims and clicks whatever glows) won its first game in 5 turns on Show me alone, but caught the goal bar, Show me and the shop Hint disagreeing: all three now come from one decision (0 contradictions across ~8.5k bot states), a killer at 3 health or less becomes a **Finish him** goal the bot also plays (balance unchanged, 30%), the shop's *still need* list is the Hint's own and drops gaps the shop can't fill, End Action no longer nags when Show me said to end, a buy‑up isn't offered when the current row already blocks the whole hit, *Keep it* is always the main dice button, his turn opens with one plain line (*“You're safe this turn.”*), and the move picker reads *Survivors coming with you*. |
-| **v1.3.0 (this build): One calm turn** | From a four-persona UX study (phone newcomer, tablet casual, laptop veteran, keyboard/screen-reader player). **Calm turn**: no confirm pop-ups (End Action and Done say on the button what leaving now would waste); rolls a buy-up can't change and searches that keep everything resolve on their own (the guided night still pauses to teach them); his replay has a lead-in, slower steps and a hold; his whole turn is one screen (a headline with kills, damage and where he is now, chips for horror, bloodlust and his new move and attack, the Terror card he flipped, the blow-by-blow folded); one voice at a time (toast, tip and lesson never stack); key hints hidden on touch. **Lean panels**: one status box for health, horror → dice and nerve (the heroine panel's duplicate tiles and horror table are gone); the killer is a threat card (who he goes for next, where he is and how far, move, attack, bloodlust, his mechanic, events in play) with the rest under *How he works*; the log is a one-line ticker; one-line Shop header; card keys never renumber; readable captive badges; the view toggle lives in the top bar. **Fixes**: a faint fake threat line was always drawn; Enter/Space on a focused map location or button did nothing; the location card stuck open; lessons were marked seen before they were read; Terror/Event cards flipped but unread were lost on Continue; tie-breaks logged as jargon; the night's first log line came after the survivors; clashing killer names (Mr. Abernathy, Lonnie Boudreaux); Brandt’s. **Re-test** (same personas on v1.3; clarity 5→7, 6→7, 5→6; calm 4→6 for all three): his turn now always replays (a breath and a hold even when he doesn't walk, a ✝ where someone dies), his power reveal and new Events fold into the summary too, the summary's headline, card keys and unread cards survive a reload, the Map key leads with this night's rule, the status box names the horror level that costs the next die, a find on a phone no longer opens the Items sheet over the board, lessons say *tap* on touch, and tips the lessons or the summary already cover are gone. **Polish**: the night's opening Event is a one-line banner instead of a full-screen card; toasts dock above the goal strip (or the bottom bar) instead of over it; tips sit in the quiet lower-left corner; the hand's overflow pill takes its own slot beside the cards; names of locations at the map's edges read inward. No rules or balance change. |
+| **v1.3.0: One calm turn** | From a four-persona UX study (phone newcomer, tablet casual, laptop veteran, keyboard/screen-reader player). **Calm turn**: no confirm pop-ups (End Action and Done say on the button what leaving now would waste); rolls a buy-up can't change and searches that keep everything resolve on their own (the guided night still pauses to teach them); his replay has a lead-in, slower steps and a hold; his whole turn is one screen (a headline with kills, damage and where he is now, chips for horror, bloodlust and his new move and attack, the Terror card he flipped, the blow-by-blow folded); one voice at a time (toast, tip and lesson never stack); key hints hidden on touch. **Lean panels**: one status box for health, horror → dice and nerve (the heroine panel's duplicate tiles and horror table are gone); the killer is a threat card (who he goes for next, where he is and how far, move, attack, bloodlust, his mechanic, events in play) with the rest under *How he works*; the log is a one-line ticker; one-line Shop header; card keys never renumber; readable captive badges; the view toggle lives in the top bar. **Fixes**: a faint fake threat line was always drawn; Enter/Space on a focused map location or button did nothing; the location card stuck open; lessons were marked seen before they were read; Terror/Event cards flipped but unread were lost on Continue; tie-breaks logged as jargon; the night's first log line came after the survivors; clashing killer names (Mr. Abernathy, Lonnie Boudreaux); Brandt’s. **Re-test** (same personas on v1.3; clarity 5→7, 6→7, 5→6; calm 4→6 for all three): his turn now always replays (a breath and a hold even when he doesn't walk, a ✝ where someone dies), his power reveal and new Events fold into the summary too, the summary's headline, card keys and unread cards survive a reload, the Map key leads with this night's rule, the status box names the horror level that costs the next die, a find on a phone no longer opens the Items sheet over the board, lessons say *tap* on touch, and tips the lessons or the summary already cover are gone. **Polish**: the night's opening Event is a one-line banner instead of a full-screen card; toasts dock above the goal strip (or the bottom bar) instead of over it; tips sit in the quiet lower-left corner; the hand's overflow pill takes its own slot beside the cards; names of locations at the map's edges read inward. No rules or balance change. |
 | v1.2.0: Watch him come | His turn replays on the map step by step (footsteps by distance, a hush before he strikes, a slow beat on near-misses; overlays wait, a click skips), and the board reacts (vignette closes with his distance, lights stutter around him, colour drains with her health, the clock bleeds and the music box detunes for the last 3 Terror cards). Presentation only: no rules or balance change. See §5 |
 | v1.1.1: Tuning, and every mechanic taught | **Lessons**: one just-in-time lesson for each location rule (all ten maps) and each Season 2 killer mechanic, plus nudges at the campfire, the shutter override and a waiting bus; veterans who skip the basics still get these once. **Map key** lists the marks the current map and killer use. **Balance**: see the tuning table above. **Newcomer playtest** of Season 2 (an agent playing someone who skims, from screenshots only, about 20 turns over three features) found, and this release fixes: a doubled **E** could skip the whole Shop (E is now ignored for 0.8 s after the Shop opens, and leaving with nerve the coach would spend asks once); **Space on a search kept nothing** (the coach's pick is now pre-selected); on phones the **move banner and Map key covered exits** (the banner lets taps through, the key moves to the top-left corner); toasts named the location's rule for **killer events** ("The Last Bus: Taken"): they now name the real source, read as a sentence, and wait for her turn; **rule chips** say what the state does (*Fast Song: you both move +1*, *HIDDEN · last seen at…*); the **bus** lesson comes as the bus arrives and a bus stop with no bus loses its green ring; the shutters lesson speaks to **Bea**, whose keys cancel them; the heroine screen shows health as played (*7 health + 2nd chance*); **Over Here!** needs a survivor next door. Feel: the Window Dresser was too easy for a human who just steps off his mark (an empty scene now sends him hunting at full move); the Night Manager snowballed (a captive's death no longer adds bloodlust). |
 | **v1.1.0: Season 2** | Five new features, all original: **Lights Out at Camp Tamarack** (*The Trapper*, 1982 summer camp), **Closing Time** (*The Window Dresser*, a 1986 mall on Christmas Eve), **No Vacancy** (*The Night Manager*, a 1979 desert motor court), **Skate Night** (*The Mirrorball*, a 1980 roller disco), **Harvest Moon** (*The Harvestman*, a 1988 corn maze). Design research: slasher settings the first season hadn't used (camp, mall after hours, roadside motel, roller rink, cornfield), and solo/hidden-movement horror board games for mechanics that change *how you plan*, not just the numbers: line of sight and last-known position, telegraphed threats, shifting maps, safe zones on a clock, timed rescues. **Each location adds one rule kind and each killer one gimmick** (tables above), 10 new engine mechanics in all, each a no-op where it isn't in play, so all 100 pairings mix freely. New effect ops (`fuel`, `gates`, `bus`, `song`, `reveal`, `trap`, `pose`, `strikePose`, `barricade around`), a `ruleAct` action for the location's own button (Stoke / Override / Skip song / Look out, key **A**), node tags (`fire`, `switch`, `bus`, `booth`, `corn`, `lookout`), two named-survivor traits (`medic`, `brave`), frozen-while-watched minions, and six heroine traits. **UI**: rule chip states, map badges (fuel, traps, the posed mannequin, captives and their clock, bus, corn, look-out), shutter pins on the passages, a ghosted "last seen" killer token with a ? in the corn, a killer-panel section for each gimmick, both rules on the intro crawl, Rules screen and Map key, a dimmed board for couples skate and a strobe for strobe songs, new particles and ambience per location. **Art**: 251 new painted assets queued (backdrops, finales, 10 portraits, map icons, card stills, items) on Cloudflare Workers AI Flux, with procedural fallbacks for anything not yet painted; a test now fails if any content lacks an art prompt. **Bot & coach** understand every new rule (stoke a dying fire, flip shutters that shorten the way, time the bus, raid Room 13, look out over the corn) and the coach never reveals a hidden killer. **Tests**: 21 Season 2 rule tests; the pairing fuzz samples 3 heroines per pairing to stay fast |

@@ -55,7 +55,7 @@ export const heroines: HeroineDef[] = [
     title: 'The Lifeguard',
     bio: 'Off-season lifeguard at Marrow Lake. Has pulled six people out of the water. Tonight she wants a seventh.',
     health: 13,
-    difficulty: 'Easy',
+    difficulty: 'Normal',
     passive: { name: 'Protector', text: '1 more survivor can follow you.' },
     traits: { escortCap: 1 },
     start: ['overhere', 'counter'],
