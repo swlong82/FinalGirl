@@ -54,6 +54,9 @@ export const FEATURES: Feature[] = [
   { id: 'f10', title: 'Feature Ten: Harvest Moon', subtitle: 'The Harvestman · Harrow Farm Corn Maze', location: harrowFarm.id, killer: harvestman.id, available: true, season: 2 },
 ];
 
+/** The first night, the same for every new player: a kind one. A test checks that following the glow wins it. */
+export const FIRST_NIGHT = { feature: FEATURES[0], heroine: 'rosa', difficulty: 'story', seed: 223 } as const;
+
 export function buildContent(locationId: string, killerId: string, heroineId: string): Content {
   const location = LOCATIONS.find((l) => l.id === locationId);
   const killer = KILLERS.find((k) => k.id === killerId);

@@ -144,6 +144,8 @@ Heroines, killers and places are open from the start. Goals add twists to the dr
 
 **The Daily Night** is worked out from the date, so it is the same killer, place, heroine, twist and dice for everyone, always on Midnight Show. The first finish counts; later tries are practice. *Share* copies a short text result with no spoilers.
 
+**First Night** is one fixed night on Matinee (`FIRST_NIGHT` in the registry). Following the glow wins it, and a test keeps it that way: any rule change can turn a fixed seed into a loss.
+
 **Score:** 15 per person saved − 5 per person killed; a win adds 100, 5 per health, 20 per last breath left and 5 per turn under 18; a loss adds 20 per act survived.
 
 ### Heroines

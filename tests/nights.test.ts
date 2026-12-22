@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildContent, HEROINES, KILLERS, LOCATIONS } from '../src/content/registry';
+import { buildContent, FIRST_NIGHT, HEROINES, KILLERS, LOCATIONS } from '../src/content/registry';
 import { check, dispatch, HAND_LIMIT, legalActions, newGame } from '../src/engine/rules';
 import { botAction, currentGoal, simulate, think } from '../src/engine/bot';
 import type { Action, Content, GameState } from '../src/engine/types';
@@ -20,6 +20,14 @@ function act(c: Content, s: GameState, a: Action): GameState {
 describe('a whole night', () => {
   it('is deterministic for a seed', () => {
     expect(play('rosa', 42).log).toEqual(play('rosa', 42).log);
+  });
+
+  // Its seed is fixed, so a rule change can quietly turn it into a loss. If this fails, pick a new seed.
+  it('First Night is won by following the glow', () => {
+    const c = C(FIRST_NIGHT.heroine, FIRST_NIGHT.feature.location, FIRST_NIGHT.feature.killer);
+    const s = newGame(c, FIRST_NIGHT.seed, FIRST_NIGHT.difficulty, 'adverse', { twist: 'none' });
+    s.staged = true;
+    expect(simulate(c, s, dispatch).outcome).toBe('slain');
   });
 
   it('ends, for every heroine', () => {

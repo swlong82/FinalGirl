@@ -12,7 +12,7 @@ import { currentGoal, think } from './engine/bot';
 import { glyph } from './ui/glyphs';
 import { dueLesson, LESSONS } from './ui/lessons';
 import { describeEffects, modText } from './ui/text';
-import { buildContent, FEATURES, HEROINES, KILLERS, LOCATIONS, type Feature } from './content/registry';
+import { buildContent, FEATURES, FIRST_NIGHT, HEROINES, KILLERS, LOCATIONS, type Feature } from './content/registry';
 import { FAMILY_NAME } from './content/perks';
 import { twists } from './content/twists';
 import { dailyNight, dailyResult, GOALS, goalDone, newlyDone, openKeepsakes, openTwists, rewardsOf, shareText, today, type GameRecord } from './meta/goals';
@@ -502,15 +502,15 @@ function startNight() {
 
 /** The first night: the drive-in on Matinee, no twist, with the guide on. */
 function firstNight() {
-  feature = FEATURES[0];
+  feature = FIRST_NIGHT.feature;
   pick = { location: feature.location, killer: feature.killer };
-  heroineId = 'rosa';
-  difficulty = 'story';
+  heroineId = FIRST_NIGHT.heroine;
+  difficulty = FIRST_NIGHT.difficulty;
   prefs.guide = undefined;
   savePrefs();
   seenLessons.clear();
   store(LESSONS_KEY, []);
-  night = { seed: 20260707, twist: 'none', first: true };
+  night = { seed: FIRST_NIGHT.seed, twist: 'none', first: true };
   screen = 'intro';
   render();
 }
