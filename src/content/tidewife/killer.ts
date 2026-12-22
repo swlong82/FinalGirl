@@ -29,7 +29,7 @@ export const tidewife: KillerPack = {
     'She wears his oilskin coat, still dripping, and a lace wedding veil gone grey with salt. She carries a gaff hook in one hand and her storm lantern in the other. Where she walks, the floor is wet.',
     'She does not run. She does not need to. The tide always comes back.',
   ],
-  weakness: { text: 'Find what Hester lost. Each lore item you find makes your attacks deal +1 damage — and shows her the waiting is over.' },
+  weakness: { text: 'Find what Hester lost. Each lore item you find makes your Hits deal +1 — and shows her the waiting is over.' },
   finale: {
     name: 'The Drowning Hour',
     text: 'The lamp swings round and stops on her. Seawater pours from every drain. She heals 2, moves 2 toward her, and from now on hunts only her. Move +1, attacks +1. Every turn from now on: bloodlust +1.',

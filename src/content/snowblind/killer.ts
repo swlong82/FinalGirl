@@ -29,7 +29,7 @@ export const snowblind: KillerPack = {
     "He still wears his patrol parka and the frosted goggles he had on that morning, the lenses rimed white. He carries his avalanche probe and an ice axe. He can't see you. He listens for you: breathing, footsteps, a heartbeat.",
     'Every time he sounds the siren, someone pays for the run that should have stayed closed.',
   ],
-  weakness: { text: 'Find what the lodge buried in 1974. Each lore item you find makes your attacks deal +1 damage; the truth hurts him more than steel.' },
+  weakness: { text: 'Find what the lodge buried in 1974. Each lore item you find makes your Hits deal +1; the truth hurts him more than steel.' },
   finale: {
     name: 'The Slide',
     text: 'The siren sounds three long blasts and the mountain answers. He heals 2, moves 2 toward her, and hunts her 1 step farther every turn. His attacks deal +1. Every turn from now on: bloodlust +1.',

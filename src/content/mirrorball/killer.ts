@@ -39,7 +39,7 @@ export const mirrorball: KillerPack = {
     'He wears a helmet covered in mirror tiles, with no eyeholes anyone can find, a silver satin jacket split down the back, and white skates with toe stops filed to points. When he moves, light comes off him in a thousand pieces.',
     'He doesn’t look at you. He looks at himself in your eyes, and he likes it best when you are afraid.',
   ],
-  weakness: { text: 'Find out who loosened the rig. Each lore item you find makes your attacks deal +1 damage; he has never seen himself the way the crowd saw him that night.' },
+  weakness: { text: 'Find out who loosened the rig. Each lore item you find makes your Hits deal +1; he has never seen himself the way the crowd saw him that night.' },
   finale: {
     name: 'The Last Dance',
     text: 'The mirror ball drops to the floor and shatters. He glides 2 toward her through the glitter, hunts only her, and his attacks deal +1. Every turn from now on: bloodlust +1.',

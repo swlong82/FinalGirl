@@ -29,7 +29,7 @@ export const caller: KillerPack = {
     'He wears a long rain slicker and a mask made from the chrome grille of an old ribbon microphone, punched with a thousand little holes he breathes through. He has wrapped a coiled phone cord around both fists.',
     'He only wants what he always got: someone on the other end of the line who is listening.',
   ],
-  weakness: { text: 'Find out who Mister Request really was. Each lore item you find makes your attacks deal +1 damage; nobody has ever said his name back to him.' },
+  weakness: { text: 'Find out who Mister Request really was. Each lore item you find makes your Hits deal +1; nobody has ever said his name back to him.' },
   finale: {
     name: 'The Last Request',
     text: 'Every speaker in the building goes quiet. Then the phone rings in her hand, and he is standing behind her. From now on he hunts only her; his attacks deal +1. Every turn from now on: bloodlust +1.',

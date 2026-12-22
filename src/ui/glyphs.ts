@@ -38,6 +38,7 @@ const G: Record<string, string> = {
   hammer: `<path ${S} d="M4 8l5-5 4 4-2 2 9 9-3 3-9-9-2 2z"/>`,
   wire: `<path ${S} d="M4 5v15M20 5v15M4 14h16M9 14v3M14 14v3"/><circle ${S} cx="12" cy="9" r="2"/>`,
   arrow: `<path ${S} d="M5 12h14M13 6l6 6-6 6"/>`,
+  gear: `<circle ${S} cx="12" cy="12" r="3"/><path ${S} d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>`,
   share: `<path ${S} d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/>`,
   calendar: `<rect ${S} x="4" y="5" width="16" height="16" rx="2"/><path ${S} d="M4 10h16M8 3v4M16 3v4"/>`,
   mannequin: `<circle ${S} cx="12" cy="5" r="2.5"/><path ${S} d="M9 9h6l-1 7h-4zM12 16v5M8 21h8M9 9l-3 5M15 9l3 5"/>`,

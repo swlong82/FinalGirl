@@ -29,7 +29,7 @@ export const anesthetist: KillerPack = {
     'He wears a surgical mask with a smile painted on it in iodine, round smoked goggles, and a rubber apron. He carries a brown bottle of ether and a folded cloth. He tells you it will only sting for a moment.',
     'He does not chase. He makes rounds.',
   ],
-  weakness: { text: 'Uncover what happened in Ward C. Each lore item you find makes your attacks deal +1 damage — the doctor cannot bear to be reminded.' },
+  weakness: { text: 'Uncover what happened in Ward C. Each lore item you find makes your Hits deal +1 — the doctor cannot bear to be reminded.' },
   finale: {
     name: 'The Final Procedure',
     text: 'Every light in the wing goes out except the surgical lamp, and it is pointing at her. He heals 2, moves 2 toward her, and from now on hunts only her. His attacks deal +1. Every turn from now on: bloodlust +1.',

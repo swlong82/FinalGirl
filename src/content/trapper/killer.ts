@@ -35,7 +35,7 @@ export const trapper: KillerPack = {
     'He wears a hood of stitched pelts with the face cut out, and under it a burlap mask sewn shut over the mouth. Rusted traps hang from his belt on chains. He carries a skinning knife and a long iron trap-setting hook.',
     'He never forgave them for taking his land. Every summer he takes a little of it back.',
   ],
-  weakness: { text: 'Find out what the camp did to Silas Kroll. Each lore item you find makes your attacks deal +1 damage; he has never once been told he was in the right.' },
+  weakness: { text: 'Find out what the camp did to Silas Kroll. Each lore item you find makes your Hits deal +1; he has never once been told he was in the right.' },
   finale: {
     name: 'The Last Set',
     text: 'Thunder, then rain that hisses out every fire in camp. He comes out of the trees 2 steps toward her and hunts only her from now on. His attacks deal +1. Every turn from now on: bloodlust +1.',

@@ -1,7 +1,7 @@
 import type { ActionCardDef } from '../engine/types';
 
 // Trick cards. Walking, searching and hitting are always there (1 nerve each); these are the
-// extras: after his turn she picks 1 of 3, holds up to 5, and uses each one once. Every card
+// extras: after his turn she picks 1 of 3, holds up to 4, and uses each one once. Every card
 // is one short line, and every one does something good. The first tag is its job: the three
 // on offer always do different jobs.
 export const coreActions: ActionCardDef[] = [
@@ -22,7 +22,7 @@ export const coreActions: ActionCardDef[] = [
   { id: 'dodge', name: 'Dodge', cost: 0, kind: 'reaction', tags: ['reaction'], roll: false, always: [{ op: 'block', n: 99 }], text: 'When {he} attacks: {he} misses.', flavor: 'The blade bites the wall, not you.', copies: 4 },
   { id: 'counter', name: 'Counter', cost: 0, kind: 'reaction', tags: ['reaction', 'attack'], roll: false, always: [{ op: 'block', n: 1 }, { op: 'counter', n: 3 }], text: 'When {he} attacks: block 1, hit back for 3.', flavor: 'Step inside {his} swing.', copies: 3 },
   { id: 'trip', name: 'Trip {Him}', cost: 1, kind: 'action', tags: ['lure'], roll: false, req: 'killerNear', always: [{ op: 'killerStun', n: 1 }], text: '{He} loses {his} next move.', flavor: 'Down you go.', copies: 2 },
-  { id: 'hide', name: 'Hide', cost: 1, kind: 'action', tags: ['hide'], roll: false, req: 'killerAway', always: [{ op: 'hide' }], text: 'Hidden for {his} turn, unless you attack.', flavor: 'Under the bed. In the closet. Don’t breathe.', copies: 2 },
+  { id: 'hide', name: 'Hide', cost: 1, kind: 'action', tags: ['hide'], roll: false, req: 'killerAway', always: [{ op: 'hide' }], text: 'Hidden for {his} turn. In the same room, {he} may still find you.', flavor: 'Under the bed. In the closet. Don’t breathe.', copies: 2 },
   { id: 'barricade', name: 'Barricade', cost: 1, kind: 'action', tags: ['barricade'], roll: false, req: 'killerAway', always: [{ op: 'barricade', at: 'here', strength: 3 }], text: 'Block this place: costs {him} 3 moves.', flavor: 'Everything that isn’t nailed down, against the door.', copies: 2 },
   { id: 'tripwire', name: 'Tripwire', cost: 1, kind: 'action', tags: ['barricade'], roll: false, always: [{ op: 'snare', n: 4 }], text: 'Set it here. Next enemy in: 4 damage, and {he} stops.', flavor: 'Fishing line, two nails and a paint can.', copies: 3 },
 

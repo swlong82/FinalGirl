@@ -34,7 +34,7 @@ export const windowDresser: KillerPack = {
     'He wears a smooth porcelain mannequin face with painted eyebrows and nothing behind the eyes, a three-piece suit with a tape measure around the neck, and spotless white cotton gloves. He carries long pinking shears and a pincushion strapped to his wrist.',
     'He doesn’t chase anyone. He decides where they will be, and he waits for them there.',
   ],
-  weakness: { text: 'Find out what happened to Mr. Abernathy’s last window. Each lore item you find makes your attacks deal +1 damage; he has never been able to stand being seen unfinished.' },
+  weakness: { text: 'Find out what happened to Mr. Abernathy’s last window. Each lore item you find makes your Hits deal +1; he has never been able to stand being seen unfinished.' },
   finale: {
     name: 'The Christmas Window',
     text: 'Every display in the building turns its head toward her. He appears beside her, poses his last mannequin where she stands every turn, and his attacks deal +1. Every turn from now on: bloodlust +1.',

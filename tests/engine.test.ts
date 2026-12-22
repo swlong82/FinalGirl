@@ -1,71 +1,69 @@
 import { describe, expect, it } from 'vitest';
 import { buildContent, HEROINES, KILLERS, LOCATIONS } from '../src/content/registry';
-import { buyUpMatters, check, DIFFICULTY, dispatch, distances, HAND_LIMIT, isExit, neighbors, newGame, panicTable, SETUP_SURVIVORS, TERROR_DEAL } from '../src/engine/rules';
-import { botAction, simulate } from '../src/engine/bot';
-import { advise, currentGoal } from '../src/engine/coach';
-import { TUTORIAL, tutorialGame } from '../src/engine/tutorial';
+import { KEEPSAKES } from '../src/content/twists';
+import {
+  ABILITY_AT, ACT_TURNS, attackParts, barSize, BASIC_HIT, cardEffects, check, DIFFICULTY, dispatch, distances, does, guardNow, HAND_LIMIT, isExit,
+  itemDef, killerAttack, MAX_HORROR, neighbors, newGame, nodeName, npcAt, OFFER, panicTable, PERK_AT, PILE_SIZE, predictTarget, searchLook, SEARCH_LOOK, SETUP_SURVIVORS, stepCost, traits,
+} from '../src/engine/rules';
+import { simulate } from '../src/engine/bot';
 import type { Action, Content, GameState } from '../src/engine/types';
 
 const C = (h = 'june', l = 'holloway-drive-in', k = 'the-projectionist') => buildContent(l, k, h);
 
-function play(heroine: string, seed: number, loc = 'holloway-drive-in', killer = 'the-projectionist') {
-  const c = C(heroine, loc, killer);
-  return simulate(c, newGame(c, seed), dispatch);
-}
-
 /** Dispatch and insist the action was legal. */
 function act(c: Content, s: GameState, a: Action): GameState {
   const n = dispatch(c, s, a);
-  expect(n, `illegal: ${JSON.stringify(a)}`).not.toBe(s);
+  expect(n, `illegal: ${JSON.stringify(a)} (${check(c, s, a).why})`).not.toBe(s);
   return n;
 }
 
-/** A calm, controlled board: no survivors, killer parked far away. */
-function quiet(c: Content, seed = 1): GameState {
-  const s = newGame(c, seed);
+/** A calm, controlled board: nobody around, no twist, no cards, the killer parked as far off as it gets. */
+function quiet(c: Content, seed = 1, difficulty: GameState['difficulty'] = 'standard'): GameState {
+  const s = newGame(c, seed, difficulty, 'adverse', { twist: 'none' });
   for (const k of Object.keys(s.victims)) s.victims[k] = 0;
+  s.victimPool = 0;
   s.queue = [];
   s.pending = undefined;
   s.events = [];
+  s.heroine.hand = [];
+  s.heroine.freeSteps = 0;
   const d = distances(c, s.heroine.loc);
   s.killer.loc = Object.keys(d).sort((a, b) => d[b] - d[a])[0];
   return s;
 }
-
-const giveCard = (s: GameState, id: string) => {
+/** Him in the room with her. */
+const together = (c: Content, seed = 1, difficulty: GameState['difficulty'] = 'standard') => {
+  const s = quiet(c, seed, difficulty);
+  s.killer.loc = s.heroine.loc = c.location.nodes.find((n) => !n.exit && n.id !== c.location.lair)!.id;
+  return s;
+};
+const give = (s: GameState, id: string) => {
   const card = { uid: s.uid++, id };
   s.heroine.hand.push(card);
   return card.uid;
 };
+const perk = (s: GameState, id: string) => {
+  s.heroine.perks = [...s.heroine.perks, id];
+  return s;
+};
+/** A location Terror card with no effect on her or him, so a turn can be read on its own. */
+const calmTerror = (c: Content) => c.location.terror.find((t) => t.effects.every((e) => ['spawn', 'log', 'spawnSpecial'].includes(e.op)))!.id;
+/** End her turn; take every blow; stop at the next pick. */
+function endTurn(c: Content, s: GameState, calm = true): GameState {
+  if (calm && !s.killer.finale) s.terrorDeck = [calmTerror(c), ...s.terrorDeck.slice(1)];
+  s = act(c, s, { type: 'endTurn' });
+  while (s.pending?.kind === 'reaction') s = act(c, s, { type: 'takeHit' });
+  return s;
+}
+/** ...and through the pick, to her next turn. */
+function nextTurn(c: Content, s: GameState): GameState {
+  s = endTurn(c, s);
+  while (s.pending?.kind === 'offer' && !s.outcome) s = act(c, s, { type: 'pick', i: s.pending.ids.length ? 0 : -1 });
+  return s;
+}
 
-describe('engine', () => {
-  it('is deterministic for a seed', () => {
-    expect(play('rosa', 42).log).toEqual(play('rosa', 42).log);
-  });
-
-  it('every game terminates, for every heroine', () => {
-    for (const h of HEROINES)
-      for (let seed = 1; seed <= 40; seed++) {
-        const s = play(h.id, seed * 7919);
-        expect(s.outcome).toBeDefined();
-        expect(s.heroine.health).toBeGreaterThanOrEqual(0);
-      }
-  });
-
-  it('every killer × location pairing plays to completion', () => {
-    // 10 × 10 pairings × 12 heroines is too many to play in CI, so each pairing plays
-    // 3 seeds with a different heroine each time; every heroine meets every location.
-    LOCATIONS.forEach((l, li) =>
-      KILLERS.forEach((k, ki) => {
-        for (let seed = 1; seed <= 3; seed++) {
-          const h = HEROINES[(li * 7 + ki * 3 + seed) % HEROINES.length];
-          expect(play(h.id, seed * 104729, l.id, k.id).outcome, `${l.id} × ${k.id} × ${h.id} seed ${seed}`).toBeDefined();
-        }
-      }),
-    );
-  });
-
-  it('content references are valid', () => {
+describe('content', () => {
+  it('references are valid', () => {
     for (const l of LOCATIONS) {
       const ids = new Set(l.nodes.map((n) => n.id));
       for (const [a, b] of l.edges) expect(ids.has(a) && ids.has(b), `${l.id} edge ${a}-${b}`).toBe(true);
@@ -76,788 +74,537 @@ describe('engine', () => {
       for (const st of l.setups) for (const id of [st.heroine, st.killer, ...st.npcs]) expect(ids.has(id), `${l.id} setup ${id}`).toBe(true);
       const json = JSON.stringify([l.terror, l.events, l.items]);
       for (const m of json.matchAll(/"(?:at|node|toward|to)":"([a-zA-Z]+)"/g))
-        if (!['random', 'farFromKiller', 'nearKiller', 'heroine', 'lair', 'here', 'exit'].includes(m[1])) expect(ids.has(m[1]), `${l.id} ref ${m[1]}`).toBe(true);
-      for (const n of l.nodes) for (const t of n.panic ?? []) if (t) expect(ids.has(t)).toBe(true);
+        if (!['random', 'farFromKiller', 'nearKiller', 'nearHeroine', 'awayFromKiller', 'around', 'heroine', 'killer', 'lair', 'here', 'exit'].includes(m[1])) expect(ids.has(m[1]), `${l.id} ref ${m[1]}`).toBe(true);
     }
   });
 
-  it('killer packs never reference location-specific nodes', () => {
-    const generic = ['random', 'farFromKiller', 'nearKiller', 'nearHeroine', 'killer', 'heroine', 'lair', 'here', 'exit'];
-    for (const k of KILLERS) {
-      const json = JSON.stringify([k.terror, k.items, k.finale, k.bloodlust, k.power, k.behavior, k.revive]);
-      for (const m of json.matchAll(/"(?:at|node|toward|to)":"([a-zA-Z]+)"/g)) expect(generic, `${k.id} refs ${m[1]}`).toContain(m[1]);
+  it('killer packs never name a place, so any killer works anywhere', () => {
+    const generic = ['random', 'farFromKiller', 'nearKiller', 'nearHeroine', 'awayFromKiller', 'around', 'killer', 'heroine', 'lair', 'here', 'exit'];
+    for (const k of KILLERS)
+      for (const m of JSON.stringify([k.terror, k.items, k.finale, k.bloodlust, k.power, k.behavior, k.revive]).matchAll(/"(?:at|node|toward|to)":"([a-zA-Z]+)"/g))
+        expect(generic, `${k.id} refs ${m[1]}`).toContain(m[1]);
+  });
+
+  it('every place has a panic table that points next door', () => {
+    for (const l of LOCATIONS) {
+      const c = C('june', l.id);
+      for (const n of l.nodes) {
+        const t = panicTable(c, n.id);
+        expect(t.length).toBe(6);
+        for (const to of t) if (to) expect(neighbors(c, n.id), `${l.id} ${n.id}→${to}`).toContain(to);
+      }
     }
   });
 
-  it('rejects illegal actions without mutating', () => {
+  it('cards and upgrades say it in one short line', () => {
     const c = C();
-    const s = newGame(c, 1);
-    expect(dispatch(c, s, { type: 'playCard', uid: -1 })).toBe(s);
-    expect(dispatch(c, s, { type: 'buy', id: 'ac-run' })).toBe(s); // not in Planning
+    const words = (t: string) => t.trim().split(/\s+/).length;
+    for (const a of c.actions) expect(words(a.text), a.id).toBeLessThanOrEqual(14);
+    for (const p of c.perks) expect(words(p.text), p.id).toBeLessThanOrEqual(16);
+    for (const t of c.twists) expect(words(t.text), t.id).toBeLessThanOrEqual(14);
+    for (const h of HEROINES) {
+      expect(words(h.passive.text), `${h.id} passive`).toBeLessThanOrEqual(16);
+      expect(words(h.ability.text), `${h.id} ability`).toBeLessThanOrEqual(18);
+      for (const id of h.start) expect(c.actions.some((a) => a.id === id), `${h.id} starts with ${id}`).toBe(true);
+      expect(c.perks.some((p) => p.family === h.loves)).toBe(true);
+    }
+  });
+
+  it('what a card says is what it does', () => {
+    const c = C();
+    for (const a of c.actions) {
+      const n = Math.max(0, ...cardEffects(a).map((e) => (e.op === 'damage' ? e.n : 0)));
+      if (n) expect(a.text, a.id).toContain(String(n));
+      for (const e of cardEffects(a)) if (e.op === 'heal') expect(a.text).toContain(`Heal ${e.n}`);
+    }
   });
 });
 
 describe('setup', () => {
-  it('the night opens with its title line, before anyone stumbles in', () => {
-    const s = newGame(C('rosa'), 5);
+  it('starts simple: her two cards, full nerve, her health, people to save', () => {
+    const c = C('rosa');
+    const s = newGame(c, 5, 'standard', 'adverse', { twist: 'none' });
     expect(s.log[0].text).toMatch(/^The feature begins\./);
-  });
-  it('deals six starters, 10 terror cards, one ongoing event, and per-location item piles', () => {
-    const c = C();
-    const s = newGame(c, 5);
-    expect(s.heroine.hand.length).toBe(c.actions.filter((a) => a.starter).length);
-    expect(s.heroine.hand.length).toBe(6);
-    expect(s.terrorDeck.length).toBe(TERROR_DEAL);
-    expect(s.events.length).toBe(1);
-    for (const n of c.location.nodes.filter((x) => x.search)) expect(s.piles[n.id].cards.length).toBe(4);
+    expect(s.heroine.hand.map((x) => x.id)).toEqual(c.heroine.start);
+    expect(s.heroine.nerve).toBe(DIFFICULTY.standard.nerve);
+    expect(s.heroine.lives).toBe(1);
+    expect(s.terrorDeck.length).toBe(ACT_TURNS[0]);
+    expect(s.terrorNext.length).toBe(ACT_TURNS[1]);
+    expect(s.events.length).toBe(0); // Events wait for Act Two
+    expect(s.killer.health).toBe(barSize(c, 'standard', 1, 0));
+    const set = c.location.setups.find((x) => x.heroine === s.heroine.loc && x.killer === s.killer.loc)!;
+    for (const at of set.npcs) expect(s.victims[at]).toBeGreaterThanOrEqual(SETUP_SURVIVORS);
+    for (const n of c.location.nodes.filter((x) => x.search)) expect(s.piles[n.id].cards.length).toBe(PILE_SIZE);
     const dealt = Object.values(s.piles).flatMap((p) => p.cards);
     for (const lore of c.killer.items) expect(dealt).toContain(lore.id);
-    expect(s.heroine.nerve).toBe(DIFFICULTY.standard.nerve);
-    expect(s.heroine.token).not.toBeUndefined();
   });
 
-  it('only the three basics are free; the other starters cost nerve', () => {
+  it('refuses illegal actions without changing anything', () => {
     const c = C();
-    expect(c.actions.filter((a) => a.cost === 0).map((a) => a.id).sort()).toEqual(['ac-duck', 'ac-look', 'ac-walk']);
-    expect(c.actions.filter((a) => a.starter && a.cost > 0).length).toBe(3);
-  });
-
-  it('a survivor wanders in every Upkeep, at least 2 steps from him, until the supply runs out', () => {
-    const c = C();
-    let s = quiet(c);
-    const count = (x: GameState) => Object.values(x.victims).reduce((n, v) => n + v, 0);
-    s = act(c, s, { type: 'endAction' });
-    s = act(c, s, { type: 'endPlanning' });
-    for (let i = 0; i < 20 && s.phase !== 'upkeep'; i++) s = dispatch(c, s, s.pending?.kind === 'reaction' ? { type: 'takeHit' } : { type: 'endUpkeep' });
-    expect(s.phase).toBe('upkeep');
-    const d = distances(c, s.killer.loc);
-    const placed = Object.entries(s.victims).filter(([, v]) => v > 0);
-    expect(count(s)).toBeGreaterThanOrEqual(1);
-    for (const [at] of placed) expect(d[at]).toBeGreaterThanOrEqual(1);
-    // With the supply empty, nobody new arrives.
-    let e = quiet(c);
-    e.victimPool = 0;
-    e = act(c, e, { type: 'endAction' });
-    e = act(c, e, { type: 'endPlanning' });
-    for (let i = 0; i < 20 && e.phase !== 'upkeep'; i++) e = dispatch(c, e, e.pending?.kind === 'reaction' ? { type: 'takeHit' } : { type: 'endUpkeep' });
-    expect(count(e)).toBe(0);
-  });
-
-  it('places two survivors on every setup-card spot', () => {
-    for (const l of LOCATIONS) {
-      const c = buildContent(l.id, 'the-projectionist', 'june');
-      const s = newGame(c, 3);
-      const spots = new Set(c.location.setups.flatMap((x) => x.npcs));
-      const placed = Object.entries(s.victims).filter(([at]) => spots.has(at));
-      expect(placed.reduce((n, [, v]) => n + v, 0), l.id).toBeGreaterThanOrEqual(3 * SETUP_SURVIVORS);
-    }
+    const s = newGame(c, 1, 'standard', 'adverse', { twist: 'none' });
+    expect(dispatch(c, s, { type: 'playCard', uid: -1 })).toBe(s);
+    expect(dispatch(c, s, { type: 'pick', i: 0 })).toBe(s);
+    expect(dispatch(c, s, { type: 'takeHit' })).toBe(s);
   });
 });
 
-describe('Horror Rolls', () => {
-  it('3–4 is a partial; discarding 2 cards turns it into a success', () => {
+describe('her turn', () => {
+  it('a step costs 1 nerve, a free step nothing, and only next door', () => {
     const c = C();
     let s = quiet(c);
-    const swing = giveCard(s, 'ac-steady');
-    s.heroine.horror = 4;
-    s.rolling = { uid: swing, dice: [3, 1, 2], converted: [], card: 'ac-steady', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-steady', reaction: false };
-    s.heroine.hand = s.heroine.hand.filter((x) => x.uid !== swing);
-    const [a, b] = s.heroine.hand.slice(0, 2).map((x) => x.uid);
-    const handBefore = s.heroine.hand.length;
-    s = act(c, s, { type: 'convert', die: 0, discard: [a, b] });
-    expect(s.heroine.hand.length).toBe(handBefore - 2);
-    expect(s.lastRoll?.successes).toBe(1);
-    expect(s.lastRoll?.band).toBe('good');
-    expect(s.heroine.horror).toBe(3); // Steady Yourself, one success: horror −1
-    expect(s.discard.length).toBe(2);
+    const to = neighbors(c, s.heroine.loc)[0];
+    const n = s.heroine.nerve;
+    expect(stepCost(c, s, to)).toBe(1);
+    s = act(c, s, { type: 'step', to });
+    expect(s.heroine.nerve).toBe(n - 1);
+    s.heroine.freeSteps = 1;
+    const back = neighbors(c, s.heroine.loc)[0];
+    s = act(c, s, { type: 'step', to: back });
+    expect(s.heroine.nerve).toBe(n - 1);
+    expect(s.heroine.freeSteps).toBe(0);
+    const far = c.location.nodes.find((x) => x.id !== s.heroine.loc && !neighbors(c, s.heroine.loc).includes(x.id))!;
+    expect(check(c, s, { type: 'step', to: far.id }).ok).toBe(false);
   });
 
-  it('only one partial per roll can be bought up', () => {
+  it('one Search and one Hit a turn', () => {
     const c = C();
     let s = quiet(c);
-    const uid = giveCard(s, 'ac-steady');
-    s.rolling = { uid, dice: [3, 4, 1], converted: [], card: 'ac-steady', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-steady', reaction: false };
-    s.heroine.hand = s.heroine.hand.filter((x) => x.uid !== uid);
-    const [a, b, x, y] = s.heroine.hand.slice(0, 4).map((q) => q.uid);
-    s = act(c, s, { type: 'convert', die: 0, discard: [a, b] });
-    // One buy-up resolves the roll at once: the second partial stays a partial.
-    expect(s.pending?.kind).not.toBe('roll');
-    expect(s.lastRoll?.successes).toBe(1);
-    expect(check(c, s, { type: 'convert', die: 1, discard: [x, y] }).ok).toBe(false);
+    s.heroine.loc = c.location.nodes.find((n) => n.search && n.id !== s.killer.loc)!.id;
+    s = act(c, s, { type: 'search' });
+    expect(s.pending?.kind).toBe('search');
+    s = act(c, s, { type: 'keep', picks: [0] });
+    expect(check(c, s, { type: 'search' }).why).toBe('Once a turn');
+
+    let t = together(c);
+    t.killer.health = t.killer.maxHealth = 99;
+    t = act(c, t, { type: 'hit', at: 'killer' });
+    if (t.pending?.kind === 'roll') t = act(c, t, { type: 'resolveRoll' });
+    expect(check(c, t, { type: 'hit', at: 'killer' }).why).toBe('Once a turn');
+    t = perk(together(c), 'one-two');
+    t.heroine.hits = 2;
+    t.killer.health = t.killer.maxHealth = 99;
+    for (let i = 0; i < 2; i++) {
+      t = act(c, t, { type: 'hit', at: 'killer' });
+      if (t.pending?.kind === 'roll') t = act(c, t, { type: 'resolveRoll' });
+    }
+    expect(check(c, t, { type: 'hit', at: 'killer' }).ok).toBe(false);
   });
 
-  it('a 1 or 2 cannot be bought up', () => {
+  it('a Search shows 2, she keeps 1, the other goes to the bottom of the pile', () => {
+    const c = C('margo');
+    let s = quiet(c);
+    s.heroine.loc = c.location.nodes.find((n) => n.search && n.id !== s.killer.loc)!.id;
+    const pile = [...s.piles[s.heroine.loc].cards];
+    const look = searchLook(c, s);
+    expect(look).toBe(SEARCH_LOOK);
+    s = act(c, s, { type: 'search' });
+    expect(s.pending).toMatchObject({ kind: 'search', drawn: pile.slice(0, look), keep: 1 });
+    s = act(c, s, { type: 'keep', picks: [1] });
+    expect(s.heroine.items.map((i) => i.id)).toContain(pile[1]);
+    expect(s.piles[s.heroine.loc].cards).toEqual([...pile.slice(2), pile[0]]);
+  });
+
+  it('a used card is gone from her hand and goes back in the deck', () => {
+    const c = C();
+    const s0 = quiet(c);
+    const uid = give(s0, 'sprint');
+    const n = s0.cardDeck.length;
+    const s = act(c, s0, { type: 'playCard', uid });
+    expect(s.heroine.hand.length).toBe(0);
+    expect(s.cardDeck.length).toBe(n + 1);
+    expect(s.heroine.freeSteps).toBe(3);
+  });
+
+  it('nothing pointless ever lights up', () => {
     const c = C();
     const s = quiet(c);
-    s.rolling = { uid: 0, dice: [2, 6], converted: [], card: 'ac-steady', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-steady', reaction: false };
-    const [a, b] = s.heroine.hand.map((x) => x.uid);
-    expect(dispatch(c, s, { type: 'convert', die: 0, discard: [a, b] })).toBe(s);
+    s.heroine.horror = 0;
+    for (const id of ['breather', 'calm', 'overhere', 'cheapshot', 'trip', 'dodge']) {
+      const uid = give(s, id);
+      expect(check(c, s, { type: 'playCard', uid }).ok, id).toBe(false);
+    }
+    s.heroine.health -= 2;
+    expect(does(c, s, [{ op: 'heal', n: 3 }])).toBe(true);
   });
 });
 
-describe('nerve & the action-card economy', () => {
-  it('going below zero ends the Action phase and nerve cannot climb back above zero', () => {
-    const c = C();
-    let s = quiet(c);
-    s.heroine.nerve = 0;
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-sprint'); // cost 2, no roll: move 2
-    s = act(c, s, { type: 'playCard', uid });
-    expect(s.heroine.nerve).toBe(-2);
-    s = act(c, s, { type: 'stopMove' });
-    expect(s.phase).toBe('planning');
+describe('hitting him', () => {
+  const rig = (c: Content, dice: number[], horror = 0) => {
+    // Try seeds until the roll comes out as wanted: the dice are the engine's own.
+    for (let seed = 1; seed < 6000; seed++) {
+      const s = together(c, 1);
+      s.rng = seed;
+      s.heroine.horror = horror;
+      s.killer.health = s.killer.maxHealth = 99;
+      const n = dispatch(c, s, { type: 'hit', at: 'killer' });
+      if (JSON.stringify(n.lastRoll?.dice.slice(0, dice.length)) === JSON.stringify(dice) && n.lastRoll!.dice.slice(dice.length).every((v) => v < 3)) return { s, n };
+    }
+    throw new Error('no seed');
+  };
+
+  it('no hits 1, one hit 2, two hits 3', () => {
+    const c = C('june');
+    expect(99 - rig(c, [1, 1, 2]).n.killer.health).toBe(1);
+    expect(99 - rig(c, [5, 6, 1]).n.killer.health).toBe(3);
+    expect(99 - act(c, rig(c, [5, 1, 3]).n, { type: 'resolveRoll' }).killer.health).toBe(2);
   });
 
-  it('a card played this turn cannot be bought back until after Planning', () => {
+  it('an almost can be pushed for 1 horror; a 1 or 2 cannot', () => {
+    const c = C('june');
+    const { n } = rig(c, [5, 1, 3]);
+    expect(n.pending?.kind).toBe('roll');
+    expect(check(c, n, { type: 'push', die: 1 }).ok).toBe(false);
+    const p = act(c, n, { type: 'push', die: 2 });
+    expect(99 - p.killer.health).toBe(3);
+    expect(p.heroine.horror).toBe(1);
+    expect(p.pending).toBeUndefined();
+  });
+
+  it('at full horror there is nothing left to push with, unless pushing is free', () => {
+    const c = C('june');
+    const s = together(c);
+    s.heroine.horror = MAX_HORROR;
+    s.rolling = { dice: [3, 1], converted: [], card: 'hit', reaction: false, range: 0, at: 'killer' };
+    s.pending = { kind: 'roll', card: 'hit', reaction: false };
+    expect(check(c, s, { type: 'push', die: 0 }).ok).toBe(false);
+    expect(check(c, perk(structuredClone(s), 'push-through'), { type: 'push', die: 0 }).ok).toBe(true);
+  });
+
+  it('weapon, secrets and upgrades add to her Hit; a card does only what it says', () => {
     const c = C();
-    let s = quiet(c);
-    s.tableau['ac-run'] = 1;
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-run');
-    s.tableau['ac-run'] = 0;
-    s = act(c, s, { type: 'playCard', uid });
-    while (s.pending) s = act(c, s, s.pending.kind === 'move' ? { type: 'stopMove' } : { type: 'resolveRoll' });
-    s = act(c, s, { type: 'endAction' });
-    expect(dispatch(c, s, { type: 'buy', id: 'ac-run' })).toBe(s);
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.tableau['ac-run']).toBe(1);
+    const s = together(c);
+    const w = c.location.items.find((i) => i.damage && (i.range ?? [0]).includes(0))!;
+    s.heroine.items.push({ uid: s.uid++, id: w.id });
+    s.foundLore = [c.killer.items[0].id];
+    perk(s, 'heavy-hands');
+    const sum = (id: string, base: number) => attackParts(c, s, id === 'hit' ? BASIC_HIT : c.actions.find((a) => a.id === id)!, base, 0).reduce((n, [, v]) => n + v, 0);
+    expect(sum('hit', 2)).toBe(2 + w.damage! + 1 + 1);
+    expect(sum('cheapshot', 2)).toBe(2);
+  });
+});
+
+describe('his turn', () => {
+  it('kills people before it touches her, and a turn of killing feeds bloodlust once', () => {
+    const c = C();
+    const s = together(c);
+    s.victims[s.heroine.loc] = 2;
+    const lust = s.killer.bloodlust;
+    const hp = s.heroine.health;
+    const n = endTurn(c, s);
+    expect(n.slain).toBeGreaterThanOrEqual(1);
+    expect(n.killer.bloodlust).toBe(lust + 1);
+    expect(n.heroine.health).toBe(hp);
+  });
+
+  it('leftover nerve blocks 1 each, 2 at most', () => {
+    const c = C();
+    const s = together(c);
+    s.heroine.nerve = 3;
+    expect(guardNow(c, s).nerve).toBe(2);
+    const dmg = killerAttack(c, s);
+    const n = endTurn(c, s);
+    expect(s.heroine.health - n.heroine.health).toBe(Math.max(0, dmg - 2));
+  });
+
+  it('Dodge makes him miss; Counter blocks 1 and hits back for 3', () => {
+    const c = C();
+    for (const [id, block, back] of [['dodge', 99, 0], ['counter', 1, 3]] as const) {
+      const s = together(c);
+      s.heroine.nerve = 0;
+      s.killer.health = s.killer.maxHealth = 60;
+      s.killer.attackBonus = 2;
+      const uid = give(s, id);
+      s.terrorDeck[0] = calmTerror(c);
+      let n = act(c, s, { type: 'endTurn' });
+      expect(n.pending?.kind).toBe('reaction');
+      const dmg = n.attack!.damage;
+      n = act(c, n, { type: 'react', uid });
+      expect(s.heroine.health - n.heroine.health).toBe(Math.max(0, dmg - block));
+      expect(60 - n.killer.health).toBe(back);
+    }
+  });
+
+  it('a tripwire hurts and stops him; a barricade costs him moves', () => {
+    const c = C();
+    const s = quiet(c);
+    s.killer.health = s.killer.maxHealth = 60;
+    s.killer.bloodlust = 6;
+    const path = neighbors(c, s.killer.loc);
+    s.snares = path.map((at) => ({ at, n: 4 }));
+    let n = endTurn(c, structuredClone(s));
+    expect(60 - n.killer.health).toBe(4);
+    expect(path).toContain(n.killer.loc);
+    s.snares = [];
+    for (const at of path) s.barricades[at] = 5;
+    n = endTurn(c, s);
+    expect(n.killer.loc).toBe(s.killer.loc);
+  });
+
+  it('ends with 3 different jobs to pick from, and the pick starts her next turn', () => {
+    const c = C();
+    let s = endTurn(c, quiet(c));
+    expect(s.pending).toMatchObject({ kind: 'offer', of: 'card', why: 'turn' });
+    const ids = s.pending!.kind === 'offer' ? s.pending!.ids : [];
+    expect(ids.length).toBe(OFFER);
+    expect(new Set(ids.map((id) => c.actions.find((a) => a.id === id)!.tags[0])).size).toBe(OFFER);
+    s = act(c, s, { type: 'pick', i: 1 });
+    expect(s.heroine.hand.map((x) => x.id)).toEqual([ids[1]]);
+    expect(s.round).toBe(2);
+    expect(s.phase).toBe('action');
     expect(s.heroine.nerve).toBe(DIFFICULTY.standard.nerve);
   });
 
-  it('zero-cost cards can be bought at negative nerve; costed ones cannot; hand limit 10', () => {
+  it('a full hand gets +1 nerve instead', () => {
     const c = C();
     let s = quiet(c);
-    s.phase = 'planning';
-    s.heroine.nerve = -1;
-    s.heroine.hand = [];
-    expect(dispatch(c, s, { type: 'buy', id: 'ac-run' })).toBe(s);
-    s = act(c, s, { type: 'buy', id: 'ac-walk' });
-    for (let i = s.heroine.hand.length; i < HAND_LIMIT; i++) giveCard(s, 'ac-walk');
-    s.tableau['ac-adrenaline'] = 2;
-    expect(dispatch(c, s, { type: 'buy', id: 'ac-adrenaline' })).toBe(s);
-  });
-
-  it('there is no cap on buys: only nerve and the hand limit', () => {
-    const c = C();
-    let s = quiet(c);
-    s.phase = 'planning';
-    s.heroine.nerve = 9;
-    s.heroine.hand = [];
-    for (const id of ['ac-search', 'ac-swing', 'ac-swing', 'ac-hide', 'ac-psych', 'ac-overhere', 'ac-brace', 'ac-slip', 'ac-steadyhands']) s = act(c, s, { type: 'buy', id });
-    expect(s.heroine.hand.length).toBe(9);
-    expect(s.heroine.nerve).toBe(0);
-    s = act(c, s, { type: 'buy', id: 'ac-walk' }); // free basics still fit at 0 nerve
-    expect(s.heroine.hand.length).toBe(HAND_LIMIT);
-  });
-
-  it('discarding a card in the Action phase gives +1 nerve', () => {
-    const c = C();
-    let s = quiet(c);
-    const before = s.heroine.nerve;
-    s = act(c, s, { type: 'discardForNerve', uid: s.heroine.hand[0].uid });
-    expect(s.heroine.nerve).toBe(before + 1);
+    for (let i = 0; i < HAND_LIMIT; i++) give(s, 'sprint');
+    s = endTurn(c, s);
+    expect(s.pending).toMatchObject({ kind: 'offer', ids: [] });
+    s = act(c, s, { type: 'pick', i: -1 });
+    expect(s.heroine.nerve).toBe(DIFFICULTY.standard.nerve + 1);
   });
 });
 
-describe('the killer', () => {
-  it('attacks survivors before her, and each kill feeds bloodlust', () => {
+describe('three acts', () => {
+  it('Act Two after 6 turns, the Finale after 7 more: an upgrade, a breath, and him at his worst', () => {
     const c = C();
-    let s = quiet(c);
-    s.killer.loc = s.heroine.loc;
-    s.victims[s.heroine.loc] = 2;
-    s.heroine.hand = [];
-    s = act(c, s, { type: 'endAction' });
-    s.terrorDeck = ['kv-silence', ...s.terrorDeck]; // a quiet terror card
-    const hp = s.heroine.health;
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.slain).toBe(1);
-    expect(s.killer.bloodlust).toBe(1);
-    expect(s.heroine.health).toBe(hp);
-  });
-
-  it('a reaction can cancel one attack', () => {
-    const c = C();
-    let s = quiet(c);
-    s.killer.loc = s.heroine.loc;
-    s.heroine.hand = [];
-    giveCard(s, 'ac-dodge');
-    s = act(c, s, { type: 'endAction' });
-    s.terrorDeck = ['kv-silence', ...s.terrorDeck];
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.pending?.kind).toBe('reaction');
-    const hp = s.heroine.health;
-    s = act(c, s, { type: 'react', uid: s.heroine.hand[0].uid });
-    expect(s.heroine.health).toBe(hp);
-    expect(s.heroine.nerve).toBe(DIFFICULTY.standard.nerve - 2); // Dodge costs 2 of next turn's nerve
-    expect(s.phase).toBe('upkeep');
-  });
-
-  it('the Finale is revealed in Upkeep once the Terror deck is empty, and no Terror is drawn after', () => {
-    const c = C();
-    let s = quiet(c);
-    s.terrorDeck = ['kv-silence'];
-    s = act(c, s, { type: 'endAction' });
-    s = act(c, s, { type: 'endPlanning' });
+    let s = quiet(c, 3);
+    s.heroine.health = s.heroine.maxHealth = 99;
+    const seen: Record<number, number> = {};
+    for (let i = 0; i < 16 && s.act < 3; i++) {
+      s.killer.loc = c.location.lair;
+      s.heroine.health = 90;
+      const before = s.act;
+      s = endTurn(c, s, false);
+      if (s.act !== before) {
+        seen[s.act] = s.round;
+        expect(s.pending).toMatchObject({ kind: 'offer', of: 'perk', why: 'act' });
+        expect(s.fx.some((f) => f.t === 'act' && f.act === s.act)).toBe(true);
+        expect(s.killer.health).toBe(barSize(c, 'standard', s.act, s.killer.knocks));
+      }
+      while (s.pending?.kind === 'offer') s = act(c, s, { type: 'pick', i: s.pending.ids.length ? 0 : -1 });
+    }
+    expect(seen).toEqual({ 2: ACT_TURNS[0], 3: ACT_TURNS[0] + ACT_TURNS[1] });
     expect(s.killer.finale).toBe(true);
-    expect(s.killer.power).not.toBe('hidden');
-    s.terrorDeck = ['kv-burn'];
-    s = act(c, s, { type: 'endUpkeep' });
-    s = act(c, s, { type: 'endAction' });
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.terrorDeck).toEqual(['kv-burn']);
+    expect(s.events.length).toBe(1);
   });
 
-  it('horror past the top feeds bloodlust; below zero gives nerve', () => {
-    const c = C('june');
-    let s = quiet(c);
-    s.heroine.horror = 6;
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-adrenaline'); // +2 nerve, +1 horror
+  it('emptying his bar in Act One knocks him down: an upgrade, one quiet turn, then he’s back, tougher', () => {
+    const c = C();
+    let s = together(c);
+    s.killer.health = 1;
+    const uid = give(s, 'cheapshot');
     s = act(c, s, { type: 'playCard', uid });
-    expect(s.heroine.horror).toBe(6);
-    expect(s.killer.bloodlust).toBe(1);
-    // A second spill-over in the same turn doesn't feed him again.
-    const uid3 = giveCard(s, 'ac-adrenaline');
-    s = act(c, s, { type: 'playCard', uid: uid3 });
-    expect(s.killer.bloodlust).toBe(1);
-    s.heroine.horror = 0;
-    const n = s.heroine.nerve;
-    s.pending = undefined;
-    const uid2 = giveCard(s, 'ac-deepbreath');
-    s.rolling = undefined;
-    s = act(c, s, { type: 'playCard', uid: uid2 });
-    while (s.pending?.kind === 'roll') s = act(c, s, { type: 'resolveRoll' });
-    expect(s.heroine.nerve).toBeGreaterThanOrEqual(n - 1 + 1);
-  });
-});
-
-describe('health & final-health tokens', () => {
-  it('a token with a number revives her and ends the phase; a blank one kills', () => {
-    const c = C();
-    let s = quiet(c);
-    s.heroine.health = 1;
-    s.heroine.token = 2;
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-desperate');
-    s.killer.loc = s.heroine.loc;
-    s.rolling = { uid, dice: [1], converted: [], card: 'ac-desperate', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-desperate', reaction: false };
-    s.heroine.horror = 0;
-    // Fail band: lose 1 health. 1 → 0 (token still hidden).
-    s = act(c, s, { type: 'resolveRoll' });
-    expect(s.heroine.health).toBe(0);
-    expect(s.heroine.token).toBe(2);
-    expect(s.phase).toBe('action');
-    // Any more damage reveals the token.
-    const uid2 = giveCard(s, 'ac-desperate');
-    s.rolling = { uid: uid2, dice: [1], converted: [], card: 'ac-desperate', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-desperate', reaction: false };
-    s = act(c, s, { type: 'resolveRoll' });
-    expect(s.heroine.token).toBe(null);
-    expect(s.heroine.health).toBe(2);
-    expect(s.phase).toBe('planning');
     expect(s.outcome).toBeUndefined();
-
-    let t = quiet(c);
-    t.heroine.health = 0;
-    t.heroine.token = 0;
-    t.killer.loc = t.heroine.loc;
-    const u = giveCard(t, 'ac-desperate');
-    t.rolling = { uid: u, dice: [1], converted: [], card: 'ac-desperate', reaction: false, range: 0 };
-    t.pending = { kind: 'roll', card: 'ac-desperate', reaction: false };
-    t = act(c, t, { type: 'resolveRoll' });
-    expect(t.outcome).toBe('died');
+    expect(s.killer.down).toBe(true);
+    expect(s.pending).toMatchObject({ kind: 'offer', of: 'perk' });
+    s = act(c, s, { type: 'pick', i: 0 });
+    expect(predictTarget(c, s)).toBe('');
+    const hp = s.heroine.health;
+    s = nextTurn(c, s);
+    expect(s.killer.down).toBe(true); // the quiet turn
+    expect(s.heroine.health).toBe(hp);
+    s = nextTurn(c, s);
+    expect(s.killer.down).toBe(false);
+    expect(s.killer.loc).toBe(c.location.lair);
+    expect(s.killer.health).toBe(barSize(c, 'standard', 1, 1));
+    expect(s.killer.maxHealth).toBeGreaterThan(barSize(c, 'standard', 1, 0));
   });
 
-  it('if both fall in the same resolution, she wins', () => {
+  it('in the Finale he stays down, and she wins', () => {
     const c = C();
-    let s = quiet(c);
-    s.killer.loc = s.heroine.loc;
-    s.killer.health = 0;
-    s.killer.token = null;
-    s.heroine.health = 0;
-    s.heroine.token = null;
-    // One resolution that hurts her, then him.
-    s.queue = [{ op: 'wound', n: 1 }, { op: 'killerDamage', n: 1 }];
-    s.pending = undefined;
-    s = act(c, s, { type: 'discardForNerve', uid: s.heroine.hand[0].uid });
+    let s = together(c);
+    s.act = 3;
+    s.killer.finale = true;
+    s.killer.health = 1;
+    s = act(c, s, { type: 'playCard', uid: give(s, 'cheapshot') });
     expect(s.outcome).toBe('slain');
   });
 });
 
-describe('survivors', () => {
-  it('up to 2 follow her, never into his location, and an exit rescues them', () => {
-    const c = C('june');
-    let s = quiet(c);
-    const exit = c.location.nodes.find((n) => n.exit)!.id;
-    const from = neighbors(c, exit).find((n) => !isExit(c, n))!;
-    s.heroine.loc = from;
-    s.victims[from] = 3;
-    s.killer.loc = Object.keys(distances(c, exit)).sort((a, b) => distances(c, exit)[b] - distances(c, exit)[a])[0];
+describe('her last breath', () => {
+  it('she gets up, hits him back, and he is thrown off; the next time is the last', () => {
+    const c = C();
+    let s = together(c);
+    s.heroine.nerve = 0;
+    s.heroine.health = 1;
+    s.killer.health = s.killer.maxHealth = 60;
+    s = endTurn(c, s);
+    expect(s.outcome).toBeUndefined();
+    expect(s.heroine.lives).toBe(0);
+    expect(s.heroine.breathsUsed).toBe(1);
+    expect(s.heroine.health).toBe(DIFFICULTY.standard.breath);
+    expect(60 - s.killer.health).toBe(DIFFICULTY.standard.breathHit);
+    expect(s.killer.loc).not.toBe(s.heroine.loc);
+    while (s.pending?.kind === 'offer') s = act(c, s, { type: 'pick', i: 0 });
+    s.heroine.health = 1;
+    s.heroine.nerve = 0;
+    s.killer.loc = s.heroine.loc;
     s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-walk');
-    s = act(c, s, { type: 'playCard', uid });
+    s = endTurn(c, s);
+    expect(s.outcome).toBe('died');
+  });
+});
+
+describe('saving people', () => {
+  it('2 follow her, never into a room with him in it, and an exit saves them', () => {
+    const c = C();
+    const exit = c.location.nodes.find((n) => n.exit)!.id;
+    const near = neighbors(c, exit).find((n) => !isExit(c, n))!;
+    let s = quiet(c);
+    s.heroine.loc = near;
+    s.victims[near] = 3;
+    const into = structuredClone(s);
+    into.killer.loc = exit;
+    expect(act(c, into, { type: 'step', to: exit }).victims[near]).toBe(3);
+    s.killer.loc = c.location.nodes.find((n) => n.id !== near && n.id !== exit && !n.exit)!.id;
     s = act(c, s, { type: 'step', to: exit });
     expect(s.saved).toBe(2);
-    expect(s.victims[from]).toBe(1);
-    expect(s.heroine.rescued).toBe(2);
-
-    let t = quiet(c);
-    const next = neighbors(c, t.heroine.loc)[0];
-    t.victims[t.heroine.loc] = 2;
-    t.killer.loc = next;
-    const u = giveCard(t, 'ac-walk');
-    t = act(c, t, { type: 'playCard', uid: u });
-    t = act(c, t, { type: 'step', to: next });
-    expect(t.victims[next]).toBe(0);
+    expect(s.victims[near]).toBe(1);
   });
 
-  it('filling every rescue slot unlocks her ability', () => {
-    const c = C('tess');
-    let s = quiet(c);
+  it(`upgrades at ${PERK_AT.join(', ')} saved, her ability at ${ABILITY_AT}`, () => {
+    const c = C();
     const exit = c.location.nodes.find((n) => n.exit)!.id;
-    s.heroine.loc = exit;
+    let s = quiet(c);
+    s.heroine.loc = neighbors(c, exit)[0];
+    s.killer.loc = c.location.lair;
     s.victims[exit] = 4;
-    s = act(c, s, { type: 'discardForNerve', uid: s.heroine.hand[0].uid }); // any action triggers the exit check
-    expect(s.heroine.rescued).toBe(4);
-    expect(dispatch(c, s, { type: 'useAbility' })).not.toBe(s);
-  });
-
-  it('survivors with him panic only if someone died this turn', () => {
-    const c = C();
-    const s = quiet(c);
-    const t = panicTable(c, s.killer.loc);
-    expect(t).toHaveLength(6);
-    expect(t[0]).toBeNull();
-    for (const n of t) if (n) expect(neighbors(c, s.killer.loc)).toContain(n);
+    expect(check(c, s, { type: 'useAbility' }).ok).toBe(false);
+    s = act(c, s, { type: 'step', to: exit });
+    expect(s.saved).toBe(4);
+    let picks = 0;
+    while (s.pending?.kind === 'offer') {
+      expect(s.pending.of).toBe('perk');
+      expect(new Set(s.pending.ids).size).toBe(OFFER);
+      s = act(c, s, { type: 'pick', i: 0 });
+      picks++;
+    }
+    expect(picks).toBe(2);
+    expect(s.heroine.perks.length).toBe(2);
+    expect(check(c, s, { type: 'useAbility' }).why ?? '').not.toMatch(/Rescue/);
   });
 });
 
-describe('items & searching', () => {
-  it('searching draws from the pile, keeps some and puts the rest back face up', () => {
-    const c = C();
-    let s = quiet(c);
-    const node = c.location.nodes.find((n) => n.search)!.id;
-    s.heroine.loc = node;
-    s.killer.loc = Object.keys(distances(c, node)).sort((a, b) => distances(c, node)[b] - distances(c, node)[a])[0];
-    s.piles[node] = { cards: ['tire-iron', 'firstaid', 'candy', 'aspirin'], up: true };
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-search');
-    s.heroine.horror = 0;
-    s.rolling = undefined;
-    s = act(c, s, { type: 'playCard', uid });
-    while (s.pending?.kind === 'roll') s = act(c, s, { type: 'resolveRoll' });
-    if (s.pending?.kind === 'search') {
-      const p = s.pending;
-      s = act(c, s, { type: 'keep', picks: [0] });
-      expect(s.heroine.items.length + s.heroine.pack.length).toBe(1);
-      expect(s.piles[node].cards.length).toBe(4 - 1);
-      expect(s.piles[node].cards[0]).toBe(p.drawn.length > 1 ? p.drawn[1] : 'firstaid');
-      expect(s.rearrange).toBe(true);
+describe('upgrades and twists', () => {
+  it('every upgrade and every twist changes something and never breaks a night', () => {
+    const c = C('june');
+    for (const p of c.perks) {
+      const s = quiet(c);
+      s.pending = { kind: 'offer', of: 'perk', ids: [p.id], why: 'rescue' };
+      const n = act(c, s, { type: 'pick', i: 0 });
+      expect(n.heroine.perks).toContain(p.id);
+      const plain = JSON.stringify(traits(c, s));
+      expect(JSON.stringify(traits(c, n)), p.id).not.toBe(plain);
+      expect(simulate(c, n, dispatch).outcome, p.id).toBeDefined();
+    }
+    for (const t of c.twists) {
+      const s = newGame(c, 77, 'standard', 'adverse', { twist: t.id });
+      expect(s.twist).toBe(t.id);
+      const same = newGame(c, 77, 'standard', 'adverse', { twist: 'none' });
+      const strip = (x: GameState) => JSON.stringify({ ...x, twist: 0, log: 0, uid: 0, rng: 0 });
+      const passive = !!(t.traits || t.ongoing) || t.special === 'company' || t.special === 'deepDark';
+      if (!passive) expect(strip(s), t.id).not.toBe(strip(same));
+      expect(simulate(c, s, dispatch).outcome, t.id).toBeDefined();
     }
   });
 
-  it('two hand slots: a two-handed item fills both, and swaps only happen on gain or in Upkeep', () => {
+  it('one of the 3 upgrades on offer always goes with what she has', () => {
+    const c = C('june');
+    for (let seed = 1; seed <= 25; seed++) {
+      const s = quiet(c, seed);
+      perk(s, 'rigged');
+      s.owed = 1;
+      const n = act(c, s, { type: 'step', to: neighbors(c, s.heroine.loc)[0] });
+      const ids = n.pending?.kind === 'offer' ? n.pending.ids : [];
+      const fam = ids.map((id) => c.perks.find((p) => p.id === id)!.family);
+      expect(fam.some((f) => f === 'builder' || f === c.heroine.loves), `seed ${seed}: ${fam}`).toBe(true);
+      expect(new Set(fam).size).toBe(OFFER);
+    }
+  });
+
+  it('twists that need a goal are never drawn on their own', () => {
     const c = C();
-    const s = quiet(c);
-    s.heroine.items = [{ uid: 900, id: 'tire-iron' }];
-    s.heroine.pack = [{ uid: 901, id: 'shears' }];
-    s.rearrange = false;
-    expect(dispatch(c, s, { type: 'ready', uid: 901, swapOut: [900] })).toBe(s);
-    s.rearrange = true;
-    expect(dispatch(c, s, { type: 'ready', uid: 901 })).toBe(s); // needs both hands
-    const n = dispatch(c, s, { type: 'ready', uid: 901, swapOut: [900] });
-    expect(n.heroine.items.map((i) => i.id)).toEqual(['shears']);
+    const locked = new Set(c.twists.filter((t) => t.unlock).map((t) => t.id));
+    for (let seed = 1; seed <= 60; seed++) expect(locked.has(newGame(c, seed).twist!)).toBe(false);
   });
-});
 
-describe('tie-break policies', () => {
-  // Projectionist at the Concession Stand; one survivor each in Rows A and the Restrooms (both 1 step away);
-  // she is at the Ticket Booth, 2 away. A genuine tie between Rows A (next to her) and the Restrooms.
-  const tie = (policy: 'adverse' | 'plausible' | 'comedic' | 'random', prev?: string) => {
+  it('every keepsake does what it says from the first turn', () => {
     const c = C();
-    let s = quiet(c);
-    s.tiebreak = policy;
-    s.heroine.loc = 'gate';
-    s.killer.loc = 'concession';
-    s.killer.target = prev;
-    s.victims.lotA = 1;
-    s.victims.restrooms = 1;
-    s.heroine.hand = [];
-    s = act(c, s, { type: 'endAction' });
-    s.terrorDeck = ['kv-silence', ...s.terrorDeck];
-    s = act(c, s, { type: 'endPlanning' });
-    return s;
-  };
-  it('player-adverse goes for the group next to her', () => {
-    const s = tie('adverse');
-    expect(s.killer.target).toBe('lotA');
-    expect(s.log.some((l) => l.text.startsWith('Too close to call.'))).toBe(true);
-  });
-  it('most plausible keeps after his previous target', () => {
-    expect(tie('plausible', 'restrooms').killer.target).toBe('restrooms');
-  });
-  it('comedic wanders after the farther option and logs a pratfall', () => {
-    const s = tie('comedic');
-    expect(s.killer.target).toBe('restrooms');
-    expect(s.log.some((l) => / Then /.test(l.text) && l.text.length > 60)).toBe(true);
-  });
-  it('random is seeded and replayable', () => {
-    expect(tie('random').killer.target).toBe(tie('random').killer.target);
-  });
-});
-
-describe('named survivors', () => {
-  it('a heavy survivor counts as 2 when following; rescue pays the slot and their own reward', () => {
-    const c = C('june', 'gullhaven-tide-cabins');
-    let s = quiet(c);
-    s.heroine.loc = 'office';
-    s.killer.loc = 'light';
-    s.specials = [{ id: 'sp-gilley', at: 'office' }];
-    s.victims.office = 1;
-    s.heroine.hand = [];
-    s.heroine.health = 1;
-    const uid = giveCard(s, 'ac-walk');
-    s = act(c, s, { type: 'playCard', uid });
-    s = act(c, s, { type: 'step', to: 'causeway' });
-    expect(s.victims.office).toBe(1); // Gilley used both places
-    expect(s.saved).toBe(1);
-    expect(s.specialsGone).toEqual([{ id: 'sp-gilley', how: 'rescued' }]);
-    expect(s.heroine.rescued).toBe(1);
-    expect(s.heroine.health).toBe(2); // Gilley's flask: heal 1
-  });
-
-  it('under player-adverse he reaches the named survivor first, and their death costs extra', () => {
-    const c = C('june', 'gullhaven-tide-cabins');
-    let s = quiet(c);
-    s.killer.loc = 'beach';
-    s.specials = [{ id: 'sp-gilley', at: 'beach' }];
-    s.victims.beach = 1;
-    s.heroine.hand = [];
-    s = act(c, s, { type: 'endAction' });
-    s.terrorDeck = ['kv-silence', ...s.terrorDeck];
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.specialsGone).toEqual([{ id: 'sp-gilley', how: 'dead' }]);
-    expect(s.killer.bloodlust).toBe(2); // the kill, plus Gilley's death
-  });
-
-  it('a still survivor never panics; a toExit one walks for the exit in Upkeep', () => {
-    const c = C('june', 'saint-agatha-west-wing');
-    let s = quiet(c);
-    s.killer.loc = 'chapel';
-    s.specials = [{ id: 'sp-ruiz', at: 'chapel' }];
-    s.victims.chapel = 1;
-    s.tiebreak = 'plausible'; // the crowd first
-    s.heroine.hand = [];
-    s = act(c, s, { type: 'endAction' });
-    s.terrorDeck = ['kv-silence', ...s.terrorDeck];
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.slain).toBe(1);
-    expect(s.specials).toEqual([{ id: 'sp-ruiz', at: 'chapel' }]);
-
-    const d = C('june');
-    let t = quiet(d);
-    t.specials = [{ id: 'sp-usher', at: 'restrooms' }];
-    t.killer.loc = 'junkyard';
-    t.heroine.loc = 'booth';
-    t.heroine.hand = [];
-    t = act(d, t, { type: 'endAction' });
-    t.terrorDeck = ['kv-silence', ...t.terrorDeck];
-    t = act(d, t, { type: 'endPlanning' });
-    expect(['shed', 'lotA', 'playground']).toContain(t.specials[0].at);
-  });
-});
-
-describe('minions', () => {
-  const tide = () => C('june', 'gullhaven-tide-cabins', 'the-tidewife');
-  it('spawns stop at the token limit', () => {
-    const c = tide();
-    let s = quiet(c);
-    s.queue = [{ op: 'spawnMinion', at: 'lair', n: 5 }];
-    s = act(c, s, { type: 'discardForNerve', uid: s.heroine.hand[0].uid });
-    expect(s.minions.length).toBe(c.killer.minions!.max);
-  });
-
-  it('she must choose: him or the minions; damage on minions is split, excess lost, lore does not apply', () => {
-    const c = tide();
-    let s = quiet(c);
-    s.killer.loc = s.heroine.loc;
-    s.minions = [
-      { uid: 801, loc: s.heroine.loc, health: 1 },
-      { uid: 802, loc: s.heroine.loc, health: 1 },
-    ];
-    s.foundLore = ['lore-letter'];
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-fullswing');
-    s.rolling = { uid, dice: [6, 6], converted: [], card: 'ac-fullswing', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-fullswing', reaction: false };
-    s = act(c, s, { type: 'resolveRoll' });
-    expect(s.pending?.kind).toBe('aim');
-    const hp = s.killer.health;
-    s = act(c, s, { type: 'aim', at: 'minions' });
-    expect(s.minions.length).toBe(0);
-    expect(s.killer.health).toBe(hp);
-  });
-
-  it('minions attack survivors first, then her (reactions allowed), and act before the Tidewife', () => {
-    const c = tide();
-    let s = quiet(c);
-    const next = neighbors(c, s.heroine.loc).find((n) => n !== s.killer.loc)!;
-    s.minions = [{ uid: 900, loc: next, health: 1 }];
-    s.victims[next] = 1;
-    s.heroine.hand = [];
-    s = act(c, s, { type: 'endAction' });
-    s.terrorDeck = ['tw-weeping', ...s.terrorDeck];
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.slain).toBe(1);
-    const i = s.log.findIndex((l) => l.text.includes('kills a survivor'));
-    const j = s.log.findIndex((l, k) => k > 0 && l.text.includes(`${c.killer.name} prowls`));
-    expect(s.log[i].text.startsWith(c.killer.minions!.name)).toBe(true);
-    if (j >= 0) expect(i).toBeLessThan(j);
-  });
-
-  it('survivors follow her into a minion location, but not into his', () => {
-    const c = tide();
-    let s = quiet(c);
-    const next = neighbors(c, s.heroine.loc).find((n) => n !== s.killer.loc)!;
-    s.minions = [{ uid: 901, loc: next, health: 1 }];
-    s.victims[s.heroine.loc] = 1;
-    const uid = giveCard(s, 'ac-walk');
-    s = act(c, s, { type: 'playCard', uid });
-    s = act(c, s, { type: 'step', to: next });
-    expect(s.victims[next]).toBe(1);
-  });
-});
-
-describe('authored panic tables', () => {
-  it('every built-in location has a written d6 table pointing at its neighbors', () => {
-    for (const l of LOCATIONS) {
-      const c = buildContent(l.id, 'the-projectionist', 'june');
-      for (const n of l.nodes) {
-        expect(n.panic, `${l.id}/${n.id}`).toHaveLength(6);
-        expect(n.panic!.some(Boolean), `${l.id}/${n.id} never moves`).toBe(true);
-        for (const t of n.panic!) if (t) expect(neighbors(c, n.id), `${l.id}/${n.id} → ${t}`).toContain(t);
-      }
+    const plain = newGame(c, 9, 'standard', 'adverse', { twist: 'none' });
+    for (const k of KEEPSAKES.filter((x) => x.id !== 'none')) {
+      const s = newGame(c, 9, 'standard', 'adverse', { twist: 'none', start: k });
+      if (k.cards) expect(s.heroine.hand.length, k.id).toBe(plain.heroine.hand.length + 1);
+      else if (k.id === 'backpack') expect(s.heroine.items.length).toBe(1);
+      else expect(s.heroine.horror).toBe(Math.max(0, plain.heroine.horror - 1));
     }
   });
 });
 
-describe('v0.9 saves', () => {
-  it('convert into a playable v1.0 game', async () => {
-    const { migrateSave } = await import('../src/engine/migrate');
-    const c = C('rosa');
-    const old = {
-      version: 1 as const,
-      seed: 4242,
-      difficulty: 'standard',
-      round: 6,
-      dawnAt: 14,
-      heroine: { loc: 'lotB', health: 3, maxHealth: 5, horror: 4, items: [{ id: 'tire-iron' }], pack: [{ id: 'lore-logbook' }], escorting: 2 },
-      killer: { loc: 'booth', health: 4, maxHealth: 6, bloodlust: 7, stunned: 0, finale: false },
-      victims: { lotA: 1 },
-      barricades: { shed: 1 },
-      saved: 3,
-      slain: 2,
-      victimPool: 5,
-      foundLore: ['lore-logbook'],
-      log: [{ round: 6, text: 'Old line.' }],
-    };
-    const s = migrateSave(c, old)!;
-    expect(s.version).toBe(2);
-    expect(s.round).toBe(6);
-    expect(s.terrorDeck.length).toBe(TERROR_DEAL - 5);
-    expect(s.victims.lotB).toBe(2);
-    expect(s.heroine.items.map((i) => i.id)).toEqual(['tire-iron']);
-    expect(s.foundLore).toEqual(['lore-logbook']);
-    expect(s.heroine.rescued).toBe(3);
-    expect(s.killer.bloodlust).toBe(3);
-    expect(simulate(c, s, dispatch).outcome).toBeDefined();
-  });
-});
-
-describe('player choices: followers and damage split', () => {
-  it('she can ask a named survivor to stay put', () => {
-    const c = C('june', 'gullhaven-tide-cabins');
-    let s = quiet(c);
-    s.heroine.loc = 'office';
-    s.killer.loc = 'light';
-    s.specials = [{ id: 'sp-gilley', at: 'office' }];
-    s.victims.office = 2;
-    s = act(c, s, { type: 'toggleFollow', id: 'sp-gilley' });
-    const uid = giveCard(s, 'ac-walk');
-    s = act(c, s, { type: 'playCard', uid });
-    s = act(c, s, { type: 'step', to: 'north' });
-    expect(s.specials[0].at).toBe('office');
-    expect(s.victims.north).toBe(2);
-  });
-
-  it('she divides damage between minions; unassigned damage is lost', () => {
-    const c = C('june', 'holloway-drive-in', 'the-projectionist');
-    let s = quiet(c);
-    s.minions = [
-      { uid: 701, loc: s.heroine.loc, health: 2 },
-      { uid: 702, loc: s.heroine.loc, health: 2 },
-    ];
-    s.heroine.hand = [];
-    const uid = giveCard(s, 'ac-fullswing');
-    s.rolling = { uid, dice: [6, 6], converted: [], card: 'ac-fullswing', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-fullswing', reaction: false };
-    s = act(c, s, { type: 'resolveRoll' }); // 3 damage vs 2 + 2 health: she must split
-    expect(s.pending).toMatchObject({ kind: 'aim', killer: false });
-    expect(dispatch(c, s, { type: 'aim', at: 'killer' })).toBe(s);
-    expect(dispatch(c, s, { type: 'aim', at: 'minions', split: { 701: 2, 702: 2 } })).toBe(s); // 4 > 3
-    s = act(c, s, { type: 'aim', at: 'minions', split: { 701: 1, 702: 1 } });
-    expect(s.minions.map((m) => m.health)).toEqual([1, 1]);
-  });
-});
-
-describe('light attacks', () => {
-  it('Swing takes no weapon or lore bonus; Full Swing takes both', () => {
-    const c = C();
-    const hit = (card: string) => {
-      let s = quiet(c);
-      s.killer.loc = s.heroine.loc;
-      s.heroine.items = [{ uid: 990, id: 'tire-iron' }];
-      s.foundLore = ['lore-logbook'];
-      const uid = giveCard(s, card);
-      s.rolling = { uid, dice: [6, 6], converted: [], card, reaction: false, range: 0 };
-      s.pending = { kind: 'roll', card, reaction: false };
-      const hp = s.killer.health;
-      s = act(c, s, { type: 'resolveRoll' });
-      return hp - s.killer.health;
-    };
-    expect(hit('ac-swing')).toBe(2); // 2 flat
-    expect(hit('ac-fullswing')).toBe(5); // 3 + tire iron 1 + lore 1
-  });
-
-  it('a heavy hit reports where each point came from', () => {
-    const c = C();
-    let s = quiet(c);
-    s.killer.loc = s.heroine.loc;
-    s.heroine.items = [{ uid: 990, id: 'tire-iron' }];
-    s.foundLore = ['lore-logbook'];
-    s.mods.damage = 2;
-    const uid = giveCard(s, 'ac-fullswing');
-    s.rolling = { uid, dice: [6, 6], converted: [], card: 'ac-fullswing', reaction: false, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-fullswing', reaction: false };
-    s = act(c, s, { type: 'resolveRoll' });
-    expect(s.log.some((l) => l.text === 'Damage 7 = Full Swing 3 + Tire Iron 1 + lore item 1 + Psych Up 2.')).toBe(true);
-    expect(s.mods.damage).toBe(0);
-  });
-});
-
-describe('tutorial and coach', () => {
-  it('the tutorial plays out as staged: search, rescue, a dodged attack, then a big hit', () => {
-    const c = C(TUTORIAL.heroine, TUTORIAL.location, TUTORIAL.killer);
-    let s = tutorialGame(c);
-    const uid = (id: string) => s.heroine.hand.find((x) => x.id === id)!.uid;
-    expect(currentGoal(c, s)).toMatchObject({ kind: 'rescue', node: 'lotA' });
-    s = act(c, s, { type: 'playCard', uid: uid('ac-look') });
-    s = act(c, s, { type: 'resolveRoll' });
-    expect(s.pending?.kind).toBe('search');
-    const drawn = (s.pending as { drawn: string[] }).drawn;
-    s = act(c, s, { type: 'keep', picks: [drawn.indexOf('tire-iron')] });
-    s = act(c, s, { type: 'playCard', uid: uid('ac-walk') });
-    s = act(c, s, { type: 'step', to: 'lotA' });
-    expect(currentGoal(c, s)).toMatchObject({ kind: 'escort', node: 'gate' });
-    s = act(c, s, { type: 'step', to: 'gate' });
-    expect(s.saved).toBe(1);
-    s = act(c, s, { type: 'endAction' });
-    s = act(c, s, { type: 'buy', id: 'ac-fullswing' });
-    s = act(c, s, { type: 'endPlanning' });
-    expect(s.pending?.kind).toBe('reaction'); // he steps out of the shed and swings
-    s = act(c, s, { type: 'react', uid: uid('ac-duck') });
-    if (s.pending?.kind === 'roll') s = act(c, s, { type: 'resolveRoll' });
-    expect(s.heroine.health).toBe(s.heroine.maxHealth); // Duck blocks it
-    s = act(c, s, { type: 'endUpkeep' });
-    expect(s.round).toBe(2);
-    expect(s.killer.loc).toBe(s.heroine.loc);
-    expect(currentGoal(c, s).kind).toBe('fight');
-    s = act(c, s, { type: 'playCard', uid: uid('ac-fullswing') });
-    s = act(c, s, { type: 'resolveRoll' });
-    expect(s.killer.maxHealth - s.killer.health).toBe(4); // Full Swing 3 + Tire Iron 1
-  });
-
-  it('the coach always has a goal and a reason, on every map', () => {
+describe('named survivors, minions and ties', () => {
+  it('a heavy survivor fills both places beside her', () => {
     for (const l of LOCATIONS)
-      for (const k of KILLERS) {
-        const c = C('june', l.id, k.id);
-        let s = newGame(c, 11);
-        for (let i = 0; i < 600 && !s.outcome; i++) {
-          if (s.phase === 'action' || s.phase === 'planning') {
-            expect(currentGoal(c, s).title.length).toBeGreaterThan(0);
-            expect(advise(c, s).why.length).toBeGreaterThan(0);
-          }
-          s = dispatch(c, s, botAction(c, s));
-        }
+      for (const d of l.specials.filter((x) => x.trait === 'heavy')) {
+        const c = C('june', l.id);
+        const s = quiet(c);
+        s.specials = [{ id: d.id, at: s.heroine.loc }];
+        s.victims[s.heroine.loc] = 2;
+        const to = neighbors(c, s.heroine.loc).find((n) => !isExit(c, n) && n !== s.killer.loc && check(c, s, { type: 'step', to: n }).ok)!;
+        const n = act(c, s, { type: 'step', to });
+        expect(npcAt(n, to), d.id).toBe(1);
       }
   });
 
-  it('no buy-up is offered when the current row already blocks the whole hit', () => {
-    const c = C('rosa');
-    const s = newGame(c, 3);
-    const duck = s.heroine.hand.find((x) => x.id === 'ac-duck')!;
-    s.rolling = { uid: duck.uid, dice: [5, 3, 1], converted: [], card: 'ac-duck', reaction: true, range: 0 };
-    s.pending = { kind: 'roll', card: 'ac-duck', reaction: true };
-    s.attack = { damage: 1 };
-    expect(buyUpMatters(c, s)).toBe(false); // block 1 covers 1 damage
-    s.attack = { damage: 2 };
-    expect(buyUpMatters(c, s)).toBe(true); // block 2 would save a point
+  it('minions stop at their limit, and her Hit takes the weakest first', () => {
+    const k = KILLERS.find((x) => x.minions)!;
+    const c = C('june', 'holloway-drive-in', k.id);
+    let s = quiet(c);
+    s.queue = [{ op: 'spawnMinion', at: 'lair', n: 20 }];
+    s = act(c, s, { type: 'step', to: neighbors(c, s.heroine.loc)[0] });
+    expect(s.minions.length).toBe(k.minions!.max);
+    for (const m of s.minions) m.loc = s.heroine.loc;
+    s.killer.loc = c.location.nodes.find((n) => n.id !== s.heroine.loc)!.id;
+    const total = s.minions.reduce((n, m) => n + m.health, 0);
+    s = act(c, s, { type: 'hit', at: 'minion' });
+    if (s.pending?.kind === 'roll') s = act(c, s, { type: 'resolveRoll' });
+    expect(s.minions.reduce((n, m) => n + m.health, 0)).toBeLessThan(total);
+  });
+
+  it('player-adverse ties go to her; random ones replay the same', () => {
+    const c = C();
+    const s = quiet(c);
+    const mid = c.location.nodes.find((n) => neighbors(c, n.id).filter((x) => !isExit(c, x)).length >= 2)!.id;
+    const [a, b] = neighbors(c, mid).filter((x) => !isExit(c, x));
+    s.killer.loc = mid;
+    s.heroine.loc = a;
+    s.victims[b] = 1;
+    s.victims[a] = 1;
+    expect(predictTarget(c, s)).toBe(a);
+    s.tiebreak = 'random';
+    expect(predictTarget(c, s)).toBe(predictTarget(c, s));
+    expect(nodeName(c, a).length).toBeGreaterThan(0);
   });
 });
 
-describe('lessons', async () => {
-  const { LESSONS, STEPS, teachContent } = await import('../src/ui/tutorial');
-  const words = (html: string) => html.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).length;
-  it('every lesson trigger and text works on real game states, in 22 words or fewer', () => {
-    const seen = new Set<string>();
-    for (const l of LOCATIONS.slice(0, 3))
-      for (const k of KILLERS.slice(0, 3)) {
-        const c = buildContent(l.id, k.id, HEROINES[0].id);
-        teachContent(c);
-        let s = newGame(c, 5 + l.id.length, 'standard');
-        for (let i = 0; i < 600 && !s.outcome; i++) {
-          for (const x of LESSONS) {
-            if (!x.trigger!(s)) continue;
-            seen.add(x.id!);
-            const text = typeof x.text === 'function' ? x.text(s) : x.text;
-            expect(words(text), `${x.id}: ${text}`).toBeLessThanOrEqual(22);
-            if (typeof x.target === 'function') x.target(s);
-          }
-          s = dispatch(c, s, botAction(c, s));
-        }
+describe('items', () => {
+  it('every usable item can be used where it says, and does something', () => {
+    for (const l of LOCATIONS)
+      for (const d of l.items.filter((i) => i.use)) {
+        const c = C('june', l.id);
+        const s = quiet(c);
+        if (d.use!.when === 'atNode') s.heroine.loc = d.use!.node!;
+        if (d.use!.when === 'killerHere' || d.use!.when === 'killerNear') s.killer.loc = s.heroine.loc;
+        else if (d.use!.effects.some((e) => e.op === 'killerMove')) s.killer.loc = c.location.nodes.find((n) => n.id !== c.location.lair && n.id !== s.heroine.loc)!.id;
+        s.heroine.health -= 3;
+        s.heroine.horror = 5;
+        s.env.cold = 2;
+        s.env.fuel = 1;
+        s.heroine.items = [{ uid: 9001, id: d.id, usesLeft: d.uses }];
+        for (const n of neighbors(c, s.heroine.loc)) s.victims[n] = 1;
+        const chk = check(c, s, { type: 'useItem', uid: 9001 });
+        expect(chk.ok, `${l.id} ${d.id}: ${chk.why}`).toBe(true);
+        expect(dispatch(c, s, { type: 'useItem', uid: 9001 })).not.toBe(s);
+        expect(itemDef(c, d.id).text.length).toBeGreaterThan(3);
       }
-    // The everyday moments all come up in ordinary play.
-    for (const id of ['roll', 'search', 'react', 'histurn', 'shop', 'goal', 'escort', 'rescued', 'clock']) expect(seen, id).toContain(id);
-  });
-  it('every location rule and killer mechanic has a short lesson that comes up in play', () => {
-    const seen = new Set<string>();
-    LOCATIONS.forEach((l, i) => {
-      for (const k of [KILLERS[i], KILLERS[(i + 5) % KILLERS.length]]) {
-        const c = buildContent(l.id, k.id, 'june');
-        teachContent(c);
-        let s = newGame(c, 9 + i, 'standard');
-        for (let n = 0; n < 600 && !s.outcome; n++) {
-          for (const x of LESSONS) {
-            if (!x.mechanic || !x.trigger!(s)) continue;
-            seen.add(x.id!);
-            const text = typeof x.text === 'function' ? x.text(s) : x.text;
-            expect(words(text), `${x.id}: ${text}`).toBeLessThanOrEqual(22);
-            if (typeof x.target === 'function') x.target(s);
-          }
-          s = dispatch(c, s, botAction(c, s));
-        }
-      }
-    });
-    const kinds = ['intermission', 'tide', 'power', 'cold', 'calls', 'campfire', 'shutters', 'bus', 'dj', 'corn'].map((k) => `rule-${k}`);
-    for (const id of [...kinds, 'gim-traps', 'gim-pose', 'gim-captives', 'gim-fear', 'gim-stalk']) expect(seen, id).toContain(id);
-  });
-  it('the core tutorial is short and covers what it promises', () => {
-    expect(STEPS.length).toBeLessThanOrEqual(7);
-    const taught = STEPS.flatMap((x) => x.teaches ?? []);
-    for (const id of taught) expect(LESSONS.map((x) => x.id)).toContain(id);
   });
 });

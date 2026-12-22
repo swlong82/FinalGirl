@@ -695,7 +695,7 @@ function renderTop(c: Content, s: GameState) {
     <div class="title">LAST <span>LIGHT</span></div>
     <div class="acts">${seg(1)}${seg(2)}<span class="act-seg fin ${s.act === 3 ? 'on' : ''}" title="The Finale: one of you doesn’t get up"><b>Finale</b></span></div>
     <div class="chips">${tw ? `<button class="rulechip twist" data-go="mapkey" title="${esc(tw.text)}">${glyph('die')} ${esc(tw.name)}</button>` : ''}${ruleChip(c, s)}</div>
-    <div class="tools"><button class="btn small" data-go="rules" title="How to play (R)">Rules</button><button class="btn small" data-go="settings" title="Sound, guide and more">${prefs.sound ? '♪' : '✕'}<span class="wide"> Settings</span></button><button class="btn small" data-go="quit">Menu</button></div>`;
+    <div class="tools"><button class="btn small" data-go="rules" title="How to play (R)">Rules</button><button class="btn small" data-go="settings" title="Sound, guide and more">${glyph('gear')}<span class="wide"> Settings</span></button><button class="btn small" data-go="quit">Menu</button></div>`;
 }
 
 function ruleChip(c: Content, s: GameState): string {
@@ -1217,7 +1217,7 @@ function drawEnding(c: Content, s: GameState) {
       <div class="stars" aria-label="${r.stars} of 5 stars">${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</div>
       <p><i>${esc(r.blurb)}</i></p>
       <div class="end-nums"><span><b>${s.saved}</b> saved</span><span><b>${s.round}</b> turns</span><span><b>${score(s)}</b> points</span>${recorded?.ms ? `<span><b>${Math.max(1, Math.round(recorded.ms / 60000))}</b> min</span>` : ''}</div>
-      ${build ? `<p class="end-build">${glyph(FAMILY_GLYPH[build])} You played a <b>${FAMILY_NAME[build]}</b>: ${s.heroine.perks.map((id) => esc(perkDef(c, id).name)).join(', ')}.</p>` : ''}
+      ${build ? `<p class="end-build">${glyph(FAMILY_GLYPH[build])} Your build: <b>${FAMILY_NAME[build]}</b>. ${s.heroine.perks.map((id) => esc(perkDef(c, id).name)).join(', ')}.</p>` : ''}
       ${win ? '' : `<div class="end-why"><ul>${last}</ul><p class="tip">${glyph('bulb')} ${tip}</p></div>`}
       ${got.length ? `<ul class="goals got">${got.map((g) => `<li class="done"><i>✓</i><span><b>${esc(g.name)}</b> ${esc(g.text)}${rewardsOf(g.id).length ? `<em>Unlocked ${esc(rewardsOf(g.id).join(' · '))}</em>` : ''}</span></li>`).join('')}</ul>` : next ? `<p class="end-next">${glyph('target')} Next: <b>${esc(next.name)}</b>. ${esc(next.text)}${next.of > 1 ? ` (${Math.min(next.count(all), next.of)}/${next.of})` : ''}</p>` : ''}
     </div>
@@ -1262,8 +1262,8 @@ function act(a: Action) {
   else history = [];
   inspectNode(null);
   if (next.lastRoll && next.lastRoll.id !== prev.lastRoll?.id && next.pending?.kind !== 'roll') showRoll(next);
+  persist(); // before anything is drawn: the ending counts this night too
   if (!runFx(next, a.type === 'endTurn')) updateGame();
-  persist();
   if (found.length) toast(`${glyph('pack')} Found <b>${esc(found.map((id) => itemDef(c, id).name).join(', '))}</b>`, 2600);
 }
 
@@ -1418,8 +1418,8 @@ async function playback(s: GameState) {
     document.body.classList.remove('playing', 'hush', 'slowmo');
     tok?.classList.remove('blink');
     if (game && screen === 'game') {
-      updateGame();
       persist(); // with the cards his turn flipped
+      updateGame();
     }
   }
 }

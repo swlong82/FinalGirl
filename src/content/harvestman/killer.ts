@@ -35,7 +35,7 @@ export const harvestman: KillerPack = {
     'He wears the old scarecrow’s clothes: a farmer’s coat stiff with dirt, a flat hat, and a burlap sack for a face, the eyes and mouth stitched in black twine. Straw sticks out at his cuffs and collar. He carries a hooked corn knife with a hand-worn grip.',
     'He learned to stand still. He stands still until you move, and then he moves exactly as much as you did.',
   ],
-  weakness: { text: 'Find out what happened the night Abel went out to the field. Each lore item you find makes your attacks deal +1 damage; nobody ever came out to cut him down.' },
+  weakness: { text: 'Find out what happened the night Abel went out to the field. Each lore item you find makes your Hits deal +1; nobody ever came out to cut him down.' },
   finale: {
     name: 'The Reaping',
     text: 'Every scarecrow in the county is gone from its pole. He comes 2 toward her and hunts only her from now on, 1 step farther every turn. His attacks deal +1. Every turn from now on: bloodlust +1.',

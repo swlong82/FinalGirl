@@ -365,4 +365,13 @@
   .intro-card h2 { font-size: 34px; }
   .intro-btns { flex-wrap: wrap; }
 }
-@media (prefers-reduced-motion: reduce) { .glow, .node.glow .disc { animation: none !important; box-shadow: 0 0 0 5px var(--gold); } }
+@media (prefers-reduced-motion: reduce) { .glow:not(.node), .node.glow .disc { animation: none !important; box-shadow: 0 0 0 5px var(--gold); } }
+.g2 .tools .glyph { width: 15px; height: 15px; vertical-align: -3px; }
+.ask .dice { justify-content: center; margin: 0 auto; }
+.node.glow .disc { transform: scale(1.14); }
+@media (max-width: 700px) {
+  .ending .end-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ending .end-btns .btn.primary { grid-column: 1 / -1; padding: 14px; font-size: 16px; }
+  .ending .end-poster .poster-tag { display: none; }
+  .pick-h b { font-size: 18px; } .pick-h span { font-size: 12.5px; white-space: nowrap; }
+}

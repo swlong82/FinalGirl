@@ -25,7 +25,7 @@ export const LESSONS: Lesson[] = [
   // ── Only true right now ──
   { id: 'rule-bus-here', mechanic: true, text: 'The bus is here. Anyone at the shelter when you end your turn gets out.', when: (c, s) => at(c, s, 'bus') && !!s.env.bus },
   { id: 'rule-stoke', about: 'ruleAct', mechanic: true, text: 'The fire is low. Stoke it from here to keep {him} out.', when: (c, s) => at(c, s, 'campfire') && (s.env.fuel ?? 0) <= 1 && atSpot(c, s) && !s.killer.finale },
-  { id: 'rule-override', about: 'ruleAct', mechanic: true, text: 'From here you can swap which shutters are down.', when: (c, s) => at(c, s, 'shutters') && atSpot(c, s) },
+  { id: 'rule-override', mechanic: true, text: 'This is the override: 1 nerve here swaps which shutters are down.', when: (c, s) => at(c, s, 'shutters') && atSpot(c, s) },
   // ── The basics, in the order a night brings them up ──
   { id: 'walk', about: 'step', text: 'Tap a glowing place to walk there. Every step costs 1 nerve.', when: (_c, s) => calm(s) && s.round <= 2 },
   { id: 'follow', about: 'step', text: 'They’re with you now. Walk to a green EXIT and they’re saved.', when: (_c, s) => calm(s) && npcAt(s, s.heroine.loc) > 0 && s.killer.loc !== s.heroine.loc },

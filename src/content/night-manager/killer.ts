@@ -37,7 +37,7 @@ export const nightManager: KillerPack = {
     'She wears a lacquered silver beehive, a quilted pink housecoat, cat-eye glasses with the lenses painted black, and a ring of brass room keys on a chain around her waist. She carries a pair of sewing shears and a laundry cart that squeaks.',
     'She doesn’t want you dead. Not yet. She wants you checked in.',
   ],
-  weakness: { text: 'Find out what happened to Mr. Haskell. Each lore item you find makes your attacks deal +1 damage; she has never once let anyone read the ledger aloud.' },
+  weakness: { text: 'Find out what happened to Mr. Haskell. Each lore item you find makes your Hits deal +1; she has never once let anyone read the ledger aloud.' },
   finale: {
     name: 'Checkout Time',
     text: 'The neon goes dark. She is standing behind her at the desk, and from now on she hunts only her. Her attacks deal +1. Every turn from now on: bloodlust +1.',

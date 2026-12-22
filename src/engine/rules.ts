@@ -1355,7 +1355,7 @@ function offerCard(c: Content, s: GameState) {
   let ids: string[] = [];
   if (h.hand.length < HAND_LIMIT) {
     const job = (id: string) => actionDef(c, id).tags[0];
-    ids = deal(s.cardDeck, n, (id, got) => got.some((x) => job(x) === job(id)) || (s.killer.finale && id === 'over-here'));
+    ids = deal(s.cardDeck, n, (id, got) => got.some((x) => job(x) === job(id)) || (s.killer.finale && job(id) === 'rally'));
     if (ids.length < n) ids.push(...deal(s.cardDeck, n - ids.length, (id) => ids.includes(id)));
   }
   s.pending = { kind: 'offer', of: 'card', ids, why: 'turn' };

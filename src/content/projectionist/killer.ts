@@ -29,7 +29,7 @@ export const projectionist: KillerPack = {
     'He wears a mask hammered from an empty film canister, the sprocket holes punched out for eyes. He carries his splicing shears. He hums the countdown leader — 8… 7… 6… — as he walks.',
   ],
   weakness: {
-    text: "Find the pieces of Orrin's past. Each lore item you find makes your attacks deal +1 damage — he remembers what he was, and hesitates.",
+    text: "Find the pieces of Orrin's past. Each lore item you find makes your Hits deal +1 — he remembers what he was, and hesitates.",
   },
   finale: {
     name: 'The Last Reel',
