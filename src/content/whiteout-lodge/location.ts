@@ -90,9 +90,9 @@ export const whiteoutLodge: LocationPack = {
     { id: 'handwarmers', name: 'Hand Warmers', kind: 'consumable', text: 'Thaw out (cold → 0) and +1 nerve.', uses: 1, use: { when: 'anytime', label: 'Crack', effects: [{ op: 'warm' }, { op: 'nerve', n: 1 }] } },
     { id: 'schnapps', name: 'Peppermint Schnapps', kind: 'consumable', text: 'Horror −2.', uses: 1, use: { when: 'anytime', label: 'Swig', effects: [{ op: 'horror', n: -2 }] } },
     { id: 'energybar', name: 'Energy Bar', kind: 'consumable', text: '+2 nerve.', uses: 1, use: { when: 'anytime', label: 'Eat', effects: [{ op: 'nerve', n: 2 }] } },
-    { id: 'skirack', name: 'Ski Rack', kind: 'consumable', text: 'Barricade here (strength 2).', uses: 1, use: { when: 'anytime', label: 'Wedge', effects: [{ op: 'barricade', at: 'here', strength: 2 }] } },
-    { id: 'beacon', name: 'Spare Transceiver', kind: 'consumable', text: 'Lure: the killer moves 2 toward the Frozen Pond.', uses: 1, use: { when: 'anytime', label: 'Switch on', effects: [{ op: 'killerMove', toward: 'pond', steps: 2 }] } },
-    { id: 'airhorn', name: 'Air Horn', kind: 'consumable', text: 'Lure: the killer moves 2 toward the Lift Hut.', uses: 1, use: { when: 'anytime', label: 'Blast', effects: [{ op: 'killerMove', toward: 'lift', steps: 2 }] } },
+    { id: 'skirack', name: 'Ski Rack', kind: 'consumable', text: 'Block this place: costs {him} 2 moves.', uses: 1, use: { when: 'anytime', label: 'Wedge', effects: [{ op: 'barricade', at: 'here', strength: 2 }] } },
+    { id: 'beacon', name: 'Spare Transceiver', kind: 'consumable', text: '{He} walks 2 steps toward the Frozen Pond.', uses: 1, use: { when: 'anytime', label: 'Switch on', effects: [{ op: 'killerMove', toward: 'pond', steps: 2 }] } },
+    { id: 'airhorn', name: 'Air Horn', kind: 'consumable', text: '{He} walks 2 steps toward the Lift Hut.', uses: 1, use: { when: 'anytime', label: 'Blast', effects: [{ op: 'killerMove', toward: 'lift', steps: 2 }] } },
     { id: 'sledkeys', name: 'Snowmobile Keys', kind: 'consumable', text: 'At the Trailhead Lot: ride up to 2 survivors to the Snowcat Garage.', uses: 1, use: { when: 'atNode', node: 'lot', label: 'Ride', effects: [{ op: 'teleportHeroine', to: 'garage' }] } },
   ],
 };

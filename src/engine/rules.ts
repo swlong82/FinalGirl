@@ -42,7 +42,6 @@ export const SETUP_SURVIVORS = 2; // survivors on each setup-card spot at the st
 export const UPKEEP_ARRIVALS = 1; // survivors who wander in every Upkeep, until the supply runs out
 export const ACT_TURNS = [6, 7]; // turns in Acts I and II; the Finale runs until one of them is dead
 export const BARS = [0.36, 0.55, 1.4]; // his health bar in each act, as a share of his printed health
-export const KNOCK_TOUGHER = [3, 3, 9]; // health added to each act's bar for every time he has got back up
 export const ACT_BLOODLUST = [0, 2, 4]; // bloodlust is at least this when the act begins
 export const PILE_SIZE = 4;
 export const SEARCH_LOOK = 2; // items a Search shows her
@@ -60,6 +59,7 @@ export interface DifficultyDef {
   breathHit: number; // ...and the damage she does him on the way up
   actHeal: number; // health she recovers between acts
   killerHp: number; // his bars, scaled
+  knock: number[]; // health added to each act's bar for every time he has got back up: he keeps pace with a good player
   attack: number[]; // he hits harder every act (on top of bloodlust, and of the Finale's own bonus)
 }
 
@@ -71,9 +71,10 @@ export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
     track: [5, 5, 4, 4, 3, 3, 3],
     lives: 3,
     breath: 4,
-    breathHit: 18,
+    breathHit: 22,
     actHeal: 4,
     killerHp: 1.2,
+    knock: [8, 12, 45],
     attack: [0, 1, 2],
   },
   standard: {
@@ -86,6 +87,7 @@ export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
     breathHit: 12,
     actHeal: 2,
     killerHp: 1,
+    knock: [3, 3, 9],
     attack: [0, 1, 1],
   },
   nightmare: {
@@ -98,6 +100,7 @@ export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
     breathHit: 0,
     actHeal: 1,
     killerHp: 1,
+    knock: [3, 3, 9],
     attack: [0, 1, 1],
   },
 };
@@ -370,7 +373,7 @@ export interface NightOptions {
 
 /** His health bar this act. He can be knocked down in Acts I and II, but only the Finale is for keeps. */
 export function barSize(c: Content, difficulty: Difficulty, act: Act, knocks: number): number {
-  return Math.max(3, Math.round(c.killer.health * DIFFICULTY[difficulty].killerHp * BARS[act - 1]) + knocks * KNOCK_TOUGHER[act - 1]);
+  return Math.max(3, Math.round(c.killer.health * DIFFICULTY[difficulty].killerHp * BARS[act - 1]) + knocks * DIFFICULTY[difficulty].knock[act - 1]);
 }
 
 export function newGame(c: Content, seed: number, difficulty: Difficulty = 'standard', tiebreak: TieBreak = 'adverse', opts: NightOptions = {}): GameState {
@@ -515,6 +518,7 @@ function twistSetup(c: Content, s: GameState) {
       s.lockedExit = pick(s, exits(c).filter((e) => !hasTag(c, e, 'bus')).sort());
       break;
     case 'earlyShow':
+    case 'company':
       s.owed++;
       break;
     case 'snares':
@@ -2206,7 +2210,7 @@ function ruleUpkeep(c: Content, s: GameState) {
       break;
     }
     case 'power': {
-      const dark = next >= 3 && (next % 4 === 3 || next % 4 === 0);
+      const dark = next % 3 === 0;
       if (dark !== env.dark) {
         env.dark = dark;
         log(s, dark ? 'BLACKOUT: the power fails. Searching shows less, hiding is safer, and {he} moves +1.' : 'The lights stutter back on.', dark ? 'killer' : 'good');

@@ -503,7 +503,7 @@ describe('upgrades and twists', () => {
       expect(s.twist).toBe(t.id);
       const same = newGame(c, 77, 'standard', 'adverse', { twist: 'none' });
       const strip = (x: GameState) => JSON.stringify({ ...x, twist: 0, log: 0, uid: 0, rng: 0 });
-      const passive = !!(t.traits || t.ongoing) || t.special === 'company' || t.special === 'deepDark';
+      const passive = !!(t.traits || t.ongoing) || t.special === 'deepDark';
       if (!passive) expect(strip(s), t.id).not.toBe(strip(same));
       expect(simulate(c, s, dispatch).outcome, t.id).toBeDefined();
     }

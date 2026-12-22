@@ -704,7 +704,7 @@ function ruleChip(c: Content, s: GameState): string {
   let state = '';
   let hot = false;
   if (r.kind === 'tide') [state, hot] = s.env.tideHigh ? ['high tide', true] : ['low tide', false];
-  else if (r.kind === 'power') [state, hot] = s.env.dark ? ['BLACKOUT', true] : ['power’s on', false];
+  else if (r.kind === 'power') [state, hot] = s.env.dark ? ['BLACKOUT', true] : [`in ${plural(3 - (s.round % 3), 'turn')}`, false];
   else if (r.kind === 'cold') [state, hot] = traits(c, s).coldImmune ? ['you don’t feel it', false] : [`cold ${s.env.cold}/3`, s.env.cold >= 2];
   else if (r.kind === 'calls') [state, hot] = s.env.ringing ? [`ringing at ${nodeName(c, s.env.ringing)}`, true] : ['quiet', false];
   else if (r.kind === 'campfire') [state, hot] = s.killer.finale ? ['out for good', false] : (s.env.fuel ?? 0) > 0 ? [`burning ${s.env.fuel}/3`, s.env.fuel === 1] : ['out', true];
@@ -1012,7 +1012,7 @@ function targetOf(c: Content, a: Action): string {
     case 'useItem':
       return phone.matches && !bagOpen ? '.bag-btn' : `[data-item="${a.uid}"]`;
     case 'keep':
-      return a.picks.map((i) => `[data-keep="${i}"]`).join(',');
+      return a.picks.map((i) => `[data-keep="${i}"]:not(.sel)`).join(',');
     case 'pick':
       return `[data-pick="${a.i}"]`;
     default:
@@ -1793,7 +1793,8 @@ function handleGameClick(t: HTMLElement) {
     const i = +k.dataset.keep!;
     keepPicks = keepPicks.includes(i) ? keepPicks.filter((x) => x !== i) : [...keepPicks, i];
     if (keepPicks.length >= s.pending.keep) return act({ type: 'keep', picks: [...keepPicks] });
-    return updateOverlay();
+    updateOverlay();
+    return updateVoice(content, s);
   }
   const r = el('react');
   if (r) return act({ type: 'react', uid: +r.dataset.react! });

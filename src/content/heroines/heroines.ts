@@ -160,7 +160,7 @@ export const heroines: HeroineDef[] = [
     title: 'The Jammer',
     bio: 'Captain of the Gulf Coast Raiders roller-derby team. Elbows out, knees taped, and she has never once been knocked flat.',
     health: 7,
-    difficulty: 'Normal',
+    difficulty: 'Easy',
     passive: { name: 'Hip Check', text: 'Your Hits deal +1.' },
     traits: { hitBonus: 1 },
     start: ['kick', 'sprint'],

@@ -3,7 +3,7 @@
 // STRIDE=1 plays every pairing with every heroine (default: every 5th). HP=1.2 scales his health.
 import { it } from 'vitest';
 import { buildContent, HEROINES, KILLERS, LOCATIONS } from '../src/content/registry';
-import { ACT_BLOODLUST, ACT_TURNS, BARS, DIFFICULTY, KNOCK_TOUGHER, PERK_AT, dispatch, legalActions, newGame } from '../src/engine/rules';
+import { ACT_BLOODLUST, ACT_TURNS, BARS, DIFFICULTY, PERK_AT, dispatch, legalActions, newGame } from '../src/engine/rules';
 import { botAction } from '../src/engine/bot';
 import type { Action, Difficulty } from '../src/engine/types';
 
@@ -42,7 +42,6 @@ it('pace', () => {
   set('TURNS', ACT_TURNS);
   set('PERKS', PERK_AT);
   set('BLOOD', ACT_BLOODLUST);
-  set('KNOCK', KNOCK_TOUGHER);
   if (process.env.DM) Object.assign(DIFFICULTY[D], JSON.parse(process.env.DM));
   for (const who of players) {
     let ix = 0;

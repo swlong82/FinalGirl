@@ -84,10 +84,10 @@ export const tideCabins: LocationPack = {
     { id: 'medkit', name: 'Marine First-Aid Kit', kind: 'consumable', text: 'Heal 2.', uses: 1, use: { when: 'anytime', label: 'Patch up', effects: [{ op: 'heal', n: 2 }] }, copies: 2 },
     { id: 'brandy', name: 'Flask of Brandy', kind: 'consumable', text: 'Horror −2.', uses: 1, use: { when: 'anytime', label: 'Drink', effects: [{ op: 'horror', n: -2 }] } },
     { id: 'taffy', name: 'Saltwater Taffy', kind: 'consumable', text: '+2 nerve.', uses: 1, use: { when: 'anytime', label: 'Eat', effects: [{ op: 'nerve', n: 2 }] } },
-    { id: 'rope', name: 'Mooring Rope', kind: 'consumable', text: 'Barricade here (strength 2).', uses: 1, use: { when: 'anytime', label: 'Lash it', effects: [{ op: 'barricade', at: 'here', strength: 2 }] } },
+    { id: 'rope', name: 'Mooring Rope', kind: 'consumable', text: 'Block this place: costs {him} 2 moves.', uses: 1, use: { when: 'anytime', label: 'Lash it', effects: [{ op: 'barricade', at: 'here', strength: 2 }] } },
     { id: 'outboard', name: 'Outboard Key', kind: 'consumable', text: 'At the Boathouse: motor up to 2 survivors around the point to the Causeway Gate.', uses: 1, use: { when: 'atNode', node: 'boathouse', label: 'Launch', effects: [{ op: 'teleportHeroine', to: 'causeway' }] } },
     { id: 'jeep', name: 'Jeep Keys', kind: 'consumable', text: 'At the Front Office: drive up to 2 survivors to the Causeway Gate.', uses: 1, use: { when: 'atNode', node: 'office', label: 'Drive', effects: [{ op: 'teleportHeroine', to: 'causeway' }] } },
-    { id: 'transistor', name: 'Transistor Radio', kind: 'consumable', text: 'Lure: the killer moves 2 toward the Dune Grass.', uses: 1, use: { when: 'anytime', label: 'Turn it up', effects: [{ op: 'killerMove', toward: 'dunes', steps: 2 }] } },
-    { id: 'buoybell', name: 'Buoy Bell', kind: 'consumable', text: 'Lure: the killer moves 2 toward the Tidepools.', uses: 1, use: { when: 'anytime', label: 'Ring', effects: [{ op: 'killerMove', toward: 'pools', steps: 2 }] } },
+    { id: 'transistor', name: 'Transistor Radio', kind: 'consumable', text: '{He} walks 2 steps toward the Dune Grass.', uses: 1, use: { when: 'anytime', label: 'Turn it up', effects: [{ op: 'killerMove', toward: 'dunes', steps: 2 }] } },
+    { id: 'buoybell', name: 'Buoy Bell', kind: 'consumable', text: '{He} walks 2 steps toward the Tidepools.', uses: 1, use: { when: 'anytime', label: 'Ring', effects: [{ op: 'killerMove', toward: 'pools', steps: 2 }] } },
   ],
 };
