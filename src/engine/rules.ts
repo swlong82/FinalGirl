@@ -453,6 +453,7 @@ export function newGame(c: Content, seed: number, difficulty: Difficulty = 'stan
     traps: [],
     captives: [],
     attacks: 0,
+    marks: {},
     foundLore: [],
     log: [],
     fx: [],
@@ -1395,6 +1396,28 @@ function checkCond(c: Content, s: GameState, cond: Condition): boolean {
   }
 }
 
+/** A condition in words. */
+export function condName(c: Content | null, cond: Condition): string {
+  switch (cond.c) {
+    case 'killerHere':
+      return '{he}’s here';
+    case 'killerAdjacent':
+      return '{he}’s next door';
+    case 'heroineAt':
+      return `you’re at ${c ? nodeName(c, cond.node) : cond.node}`;
+    case 'alone':
+      return 'you’re alone';
+    case 'survivorsHere':
+      return 'survivors are with you';
+    case 'finale':
+      return 'it’s the Finale';
+    case 'hurt':
+      return 'you’re hurt';
+    case 'horrorAtLeast':
+      return `horror is ${cond.n} or more`;
+  }
+}
+
 /** One movement point: a step, or 1 off the barricade in his way. */
 function killerStep(c: Content, s: GameState, to: NodeId) {
   if (s.killer.down || to === s.killer.loc) return true;
@@ -2036,6 +2059,7 @@ function exec(c: Content, s: GameState, e: Effect) {
 function nextAct(c: Content, s: GameState) {
   const h = s.heroine;
   const k = s.killer;
+  if (s.act === 1) s.marks = { cleanActOne: h.hurtTonight === 0, knockActOne: k.knocks > 0 };
   s.act = (s.act + 1) as Act;
   s.actTurn = 0;
   s.owed++;

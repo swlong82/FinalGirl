@@ -570,6 +570,7 @@ export interface GameState {
 
   down?: { heroine?: boolean; killer?: boolean }; // deaths in the current resolution
   attacks: number; // attacks that landed tonight (goals)
+  marks: { cleanActOne?: boolean; knockActOne?: boolean }; // for the goals: Act One without a scratch, or with him on the floor
   lastRoll?: DiceRoll;
   lastTerror?: string;
   foundLore: string[];

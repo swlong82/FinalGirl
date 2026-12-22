@@ -25,6 +25,21 @@ const G: Record<string, string> = {
   corn: `<path ${S} d="M12 22V8M12 8c-3-1-4-4-3-6 3 1 4 3 3 6zM12 8c3-1 4-4 3-6-3 1-4 3-3 6zM12 14c-4 0-6-3-7-6 4 0 6 2 7 6zM12 14c4 0 6-3 7-6-4 0-6 2-7 6z"/>`,
   eye: `<path ${S} d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle ${S} cx="12" cy="12" r="3"/>`,
   trap: `<path ${S} d="M3 15h18M5 15l2-6 2 6 2-6 2 6 2-6 2 6 2-6 1 6"/><path ${S} d="M12 15v5M8 20h8"/>`,
+  // v2.0: what cards and upgrades do
+  boot: `<path ${S} d="M7 3v10l-3 4v3h16v-2c0-3-3-4-6-5V3zM7 7h4M7 10h4M4 20h16"/>`,
+  fist: `<path ${S} d="M6 11V8a1.7 1.7 0 0 1 3.4 0V6.500a1.7 1.7 0 0 1 3.4 0V7a1.700 1.7 0 0 1 3.4 0v1.500a1.700 1.7 0 0 1 3 1V14c0 4-3 7-7 7s-6-2-7.200-5L4 13a1.500 1.5 0 0 1 2-2z"/>`,
+  shield: `<path ${S} d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>`,
+  heart: `<path ${S} d="M12 20L4.500 12.500a4.600 4.600 0 0 1 7.500-5 4.600 4.600 0 0 1 7.500 5z"/>`,
+  moon: `<path ${S} d="M19 14.500A8 8 0 0 1 9.500 5 8 8 0 1 0 19 14.500z"/>`,
+  horn: `<path ${S} d="M3 10v4h4l9 5V5L7 10zM19 9q2 3 0 6"/>`,
+  bell: `<path ${S} d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4M12 3v2"/>`,
+  bolt: `<path ${S} d="M13 2L5 14h6l-1 8 9-13h-6z"/>`,
+  star: `<path ${S} d="M12 3l2.700 5.800 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.800z"/>`,
+  hammer: `<path ${S} d="M4 8l5-5 4 4-2 2 9 9-3 3-9-9-2 2z"/>`,
+  wire: `<path ${S} d="M4 5v15M20 5v15M4 14h16M9 14v3M14 14v3"/><circle ${S} cx="12" cy="9" r="2"/>`,
+  arrow: `<path ${S} d="M5 12h14M13 6l6 6-6 6"/>`,
+  share: `<path ${S} d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/>`,
+  calendar: `<rect ${S} x="4" y="5" width="16" height="16" rx="2"/><path ${S} d="M4 10h16M8 3v4M16 3v4"/>`,
   mannequin: `<circle ${S} cx="12" cy="5" r="2.5"/><path ${S} d="M9 9h6l-1 7h-4zM12 16v5M8 21h8M9 9l-3 5M15 9l3 5"/>`,
 };
 export const glyph = (name: string, cls = '') => `<svg class="glyph ${cls}" viewBox="0 0 24 24" aria-hidden="true">${G[name] ?? ''}</svg>`;
