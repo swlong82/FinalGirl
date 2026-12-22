@@ -1,46 +1,38 @@
 import type { ActionCardDef } from '../engine/types';
 
-// The heroine's action cards. Six starters begin in her hand, but only three
-// are free (Walk, Look Around, Duck): the safety net she can always rebuy,
-// even broke. Every other card sits in a face-up pile in the tableau, bought with leftover nerve
-// in the Planning phase. Most cards make a Horror Roll and resolve one band:
-// great (2+ successes), good (exactly 1), or fail.
+// Trick cards. Walking, searching and hitting are always there (1 nerve each); these are the
+// extras: after his turn she picks 1 of 3, holds up to 5, and uses each one once. Every card
+// is one short line, and every one does something good. The first tag is its job: the three
+// on offer always do different jobs.
 export const coreActions: ActionCardDef[] = [
-  // ── Starters (in hand; Walk, Look Around and Duck cost 0) ──
-  { id: 'ac-walk', name: 'Walk', cost: 0, kind: 'action', tags: ['move'], roll: false, always: [{ op: 'move', n: 1 }], flavor: 'One foot in front of the other.', copies: 2, starter: true },
-  { id: 'ac-hurry', name: 'Hurry', cost: 1, kind: 'action', tags: ['move'], roll: true, great: [{ op: 'move', n: 2 }], good: [{ op: 'move', n: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'Faster. Don’t look back.', copies: 1, starter: true },
-  { id: 'ac-look', name: 'Look Around', cost: 0, kind: 'action', tags: ['search'], roll: true, req: 'searchSpace', great: [{ op: 'search', draw: 2, keep: 1 }], good: [{ op: 'search', draw: 1, keep: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'Drawers, shelves, under the seats.', copies: 1, starter: true },
-  { id: 'ac-shove', name: 'Shove', cost: 1, kind: 'action', tags: ['attack', 'move'], roll: true, light: true, req: 'reach', great: [{ op: 'damage', n: 1 }, { op: 'move', n: 1 }], good: [{ op: 'move', n: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'Get off me! Shove free and break away 1. Light: weapons, lore and focus don’t add to it.', copies: 1, starter: true },
-  { id: 'ac-steady', name: 'Steady Yourself', cost: 1, kind: 'action', tags: ['calm'], roll: true, great: [{ op: 'horror', n: -2 }], good: [{ op: 'horror', n: -1 }], fail: [], flavor: 'Breathe in for four. Out for four.', copies: 1, starter: true },
-  { id: 'ac-duck', name: 'Duck', cost: 0, kind: 'reaction', tags: ['reaction'], roll: true, great: [{ op: 'block', n: 2 }], good: [{ op: 'block', n: 1 }], fail: [], flavor: 'Reaction. Down!', copies: 1, starter: true },
+  // ── Move ──
+  { id: 'sprint', name: 'Sprint', cost: 1, kind: 'action', tags: ['move'], roll: false, always: [{ op: 'steps', n: 3 }], text: '3 free steps.', flavor: 'Lungs burning, legs pumping.', copies: 3 },
+  { id: 'getaway', name: 'Run for It', cost: 1, kind: 'action', tags: ['move'], roll: false, always: [{ op: 'teleportHeroine', to: 'exit' }], text: 'Straight to the nearest exit, with everyone here.', flavor: 'Don’t look back. Don’t stop.', copies: 2 },
+  { id: 'adrenaline', name: 'Adrenaline', cost: 0, kind: 'action', tags: ['nerve'], roll: false, always: [{ op: 'nerve', n: 2 }], text: '+2 nerve.', flavor: 'Heart hammering.', copies: 2 },
 
-  // ── Movement ──
-  { id: 'ac-run', name: 'Run', cost: 2, kind: 'action', tags: ['move'], roll: true, great: [{ op: 'move', n: 3 }], good: [{ op: 'move', n: 2 }], fail: [{ op: 'move', n: 1 }], flavor: 'Lungs burning, legs pumping.', copies: 2 },
-  { id: 'ac-sprint', name: 'Sprint', cost: 2, kind: 'action', tags: ['move'], roll: false, always: [{ op: 'move', n: 2 }], flavor: 'No thinking. Just go.', copies: 1 },
-  { id: 'ac-slip', name: 'Slip Away', cost: 1, kind: 'action', tags: ['move', 'hide'], roll: true, great: [{ op: 'move', n: 1 }, { op: 'hide' }], good: [{ op: 'move', n: 1 }], fail: [{ op: 'move', n: 1 }, { op: 'horror', n: 1 }], flavor: 'Through the gap, into the dark.', copies: 2 },
+  // ── Fight ──
+  { id: 'fullswing', name: 'Full Swing', cost: 2, kind: 'action', tags: ['attack'], roll: true, req: 'reach', great: [{ op: 'damage', n: 5 }], good: [{ op: 'damage', n: 3 }], fail: [{ op: 'damage', n: 1 }], text: 'A big hit: 1, 3 or 5 damage.', flavor: 'Plant your feet and put everything behind it.', copies: 3 },
+  { id: 'cheapshot', name: 'Cheap Shot', cost: 1, kind: 'action', tags: ['attack'], roll: false, req: 'reach', always: [{ op: 'damage', n: 2 }], text: '2 damage. Can’t miss.', flavor: 'Fight dirty. {He} is.', copies: 3 },
+  { id: 'kick', name: 'Kick {Him} Back', cost: 1, kind: 'action', tags: ['attack', 'lure'], roll: false, req: 'killerHere', always: [{ op: 'damage', n: 1 }, { op: 'killerMove', toward: 'lair', steps: 2 }], text: '1 damage and {he} goes 2 back.', flavor: 'Get off me!', copies: 2 },
+  { id: 'throw', name: 'Throw Something', cost: 0, kind: 'action', tags: ['focus', 'attack'], roll: false, req: 'killerNear', always: [{ op: 'killerDamage', n: 2 }], text: '2 damage, from up to 1 step away.', flavor: 'A bottle. A brick. A toaster. Anything.', copies: 2 },
+  { id: 'psych', name: 'Psych Up', cost: 0, kind: 'action', tags: ['focus'], roll: false, always: [{ op: 'mod', key: 'damage', n: 3 }], text: 'Your next attack this turn deals +3.', flavor: 'One. Two. Three.', copies: 2 },
+  { id: 'gangup', name: 'Gang Up', cost: 1, kind: 'action', tags: ['attack'], roll: false, req: 'reach', always: [{ op: 'gangUp' }], text: '1 damage, +1 for each survivor with you.', flavor: '“There’s more of us than him!”', copies: 1 },
 
-  // ── Searching ──
-  { id: 'ac-search', name: 'Search', cost: 1, kind: 'action', tags: ['search'], roll: true, req: 'searchSpace', great: [{ op: 'search', draw: 3, keep: 2 }], good: [{ op: 'search', draw: 2, keep: 1 }], fail: [{ op: 'search', draw: 1, keep: 1 }, { op: 'horror', n: 1 }], flavor: 'There has to be something here.', copies: 3 },
-  { id: 'ac-ransack', name: 'Ransack', cost: 2, kind: 'action', tags: ['search'], roll: true, dice: 1, req: 'searchSpace', great: [{ op: 'search', draw: 4, keep: 2 }], good: [{ op: 'search', draw: 3, keep: 2 }], fail: [{ op: 'search', draw: 2, keep: 1 }, { op: 'horror', n: 1 }], flavor: 'Tear the place apart. +1 die.', copies: 2 },
+  // ── Defend ──
+  { id: 'dodge', name: 'Dodge', cost: 0, kind: 'reaction', tags: ['reaction'], roll: false, always: [{ op: 'block', n: 99 }], text: 'When {he} attacks: {he} misses.', flavor: 'The blade bites the wall, not you.', copies: 4 },
+  { id: 'counter', name: 'Counter', cost: 0, kind: 'reaction', tags: ['reaction', 'attack'], roll: false, always: [{ op: 'block', n: 1 }, { op: 'counter', n: 3 }], text: 'When {he} attacks: block 1, hit back for 3.', flavor: 'Step inside {his} swing.', copies: 3 },
+  { id: 'trip', name: 'Trip {Him}', cost: 1, kind: 'action', tags: ['lure'], roll: false, req: 'killerNear', always: [{ op: 'killerStun', n: 1 }], text: '{He} loses {his} next move.', flavor: 'Down you go.', copies: 2 },
+  { id: 'hide', name: 'Hide', cost: 1, kind: 'action', tags: ['hide'], roll: false, req: 'killerAway', always: [{ op: 'hide' }], text: 'Hidden for {his} turn, unless you attack.', flavor: 'Under the bed. In the closet. Don’t breathe.', copies: 2 },
+  { id: 'barricade', name: 'Barricade', cost: 1, kind: 'action', tags: ['barricade'], roll: false, req: 'killerAway', always: [{ op: 'barricade', at: 'here', strength: 3 }], text: 'Block this place: costs {him} 3 moves.', flavor: 'Everything that isn’t nailed down, against the door.', copies: 2 },
+  { id: 'tripwire', name: 'Tripwire', cost: 1, kind: 'action', tags: ['barricade'], roll: false, always: [{ op: 'snare', n: 4 }], text: 'Set it here. Next enemy in: 4 damage, and {he} stops.', flavor: 'Fishing line, two nails and a paint can.', copies: 3 },
 
-  // ── Fighting ──
-  { id: 'ac-swing', name: 'Swing', cost: 1, kind: 'action', tags: ['attack'], roll: true, light: true, req: 'reach', great: [{ op: 'damage', n: 2 }], good: [{ op: 'damage', n: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'A quick, wild swing. Light: weapons, lore and focus don’t add to it.', copies: 3 },
-  { id: 'ac-fullswing', name: 'Full Swing', cost: 2, kind: 'action', tags: ['attack'], roll: true, req: 'reach', great: [{ op: 'damage', n: 3 }], good: [{ op: 'damage', n: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'Plant your feet and put everything behind it. Your weapon, lore and focus add to it.', copies: 2 },
-  { id: 'ac-desperate', name: 'Desperate Strike', cost: 3, kind: 'action', tags: ['attack'], roll: true, dice: 1, req: 'reach', great: [{ op: 'damage', n: 3 }], good: [{ op: 'damage', n: 2 }], fail: [{ op: 'wound', n: 1 }, { op: 'horror', n: 1 }], flavor: 'All or nothing. +1 die.', copies: 1 },
-  { id: 'ac-psych', name: 'Psych Up', cost: 1, kind: 'action', tags: ['focus'], roll: true, great: [{ op: 'mod', key: 'damage', n: 2 }], good: [{ op: 'mod', key: 'damage', n: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'Your next attack this turn that hits deals extra damage.', copies: 2 },
-  { id: 'ac-steadyhands', name: 'Steady Hands', cost: 1, kind: 'action', tags: ['focus'], roll: false, always: [{ op: 'mod', key: 'rerollNext', n: 1 }], flavor: 'Your next roll rerolls every die that isn’t a success.', copies: 1 },
+  // ── Recover ──
+  { id: 'breather', name: 'Catch Your Breath', cost: 1, kind: 'action', tags: ['heal'], roll: false, always: [{ op: 'heal', n: 3 }], text: 'Heal 3.', flavor: 'Bind it tight. Keep going.', copies: 3 },
+  { id: 'calm', name: 'Deep Breath', cost: 0, kind: 'action', tags: ['calm'], roll: false, always: [{ op: 'horror', n: -3 }], text: 'Horror −3.', flavor: 'You are still alive. Hold on to that.', copies: 2 },
 
-  // ── Survival ──
-  { id: 'ac-hide', name: 'Hide', cost: 1, kind: 'action', tags: ['hide'], roll: true, req: 'killerAway', great: [{ op: 'hide' }], good: [{ op: 'hide' }, { op: 'endPhase' }], fail: [{ op: 'horror', n: 1 }], flavor: 'Under the bed. In the closet. Don’t breathe.', copies: 2 },
-  { id: 'ac-barricade', name: 'Barricade', cost: 2, kind: 'action', tags: ['barricade'], roll: true, req: 'killerAway', great: [{ op: 'barricade', at: 'here', strength: 2 }], good: [{ op: 'barricade', at: 'here', strength: 1 }], fail: [{ op: 'barricade', at: 'here', strength: 1 }, { op: 'horror', n: 1 }], flavor: '{He} has to break through to get in here.', copies: 2 },
-  { id: 'ac-rest', name: 'Catch Your Breath', cost: 2, kind: 'action', tags: ['heal'], roll: true, req: 'killerAway', great: [{ op: 'heal', n: 2 }], good: [{ op: 'heal', n: 1 }], fail: [{ op: 'horror', n: 1 }], flavor: 'Bind it tight. Keep going.', copies: 2 },
-  { id: 'ac-deepbreath', name: 'Deep Breath', cost: 2, kind: 'action', tags: ['calm'], roll: true, great: [{ op: 'horror', n: -3 }], good: [{ op: 'horror', n: -2 }], fail: [{ op: 'horror', n: -1 }], flavor: 'You are still alive. Hold on to that.', copies: 2 },
-  { id: 'ac-adrenaline', name: 'Adrenaline', cost: 1, kind: 'action', tags: ['nerve'], roll: false, always: [{ op: 'nerve', n: 2 }, { op: 'horror', n: 1 }], flavor: 'Heart hammering. Costs 1, gives 2 (+1 horror): worth it only to reach a big card.', copies: 2 },
-  { id: 'ac-overhere', name: 'Over Here!', cost: 1, kind: 'action', tags: ['rally'], roll: true, req: 'survivorsNear', great: [{ op: 'rally', n: 3 }], good: [{ op: 'rally', n: 2 }], fail: [{ op: 'rally', n: 1 }, { op: 'horror', n: 1 }], flavor: 'Survivors next door run to you.', copies: 2 },
-  { id: 'ac-scream', name: 'Scream', cost: 1, kind: 'action', tags: ['lure'], roll: false, always: [{ op: 'killerMove', toward: 'heroine', steps: 1 }, { op: 'horror', n: 1 }], flavor: '{He} comes 1 step toward you: away from the others.', copies: 1 },
-
-  // ── Reactions (only when he attacks you) ──
-  { id: 'ac-brace', name: 'Brace', cost: 1, kind: 'reaction', tags: ['reaction'], roll: true, great: [{ op: 'block', n: 99 }], good: [{ op: 'block', n: 2 }], fail: [{ op: 'block', n: 1 }], flavor: 'Reaction. Arms up, take it on the shoulder.', copies: 2 },
-  { id: 'ac-dodge', name: 'Dodge', cost: 2, kind: 'reaction', tags: ['reaction'], roll: false, always: [{ op: 'block', n: 99 }], flavor: 'Reaction. The blade bites the wall, not you.', copies: 1 },
-  { id: 'ac-counter', name: 'Counter', cost: 3, kind: 'reaction', tags: ['reaction', 'attack'], roll: true, great: [{ op: 'block', n: 99 }, { op: 'counter', n: 2 }], good: [{ op: 'block', n: 1 }, { op: 'counter', n: 1 }], fail: [], flavor: 'Reaction. Step inside {his} swing and hit back.', copies: 1 },
+  // ── People and places ──
+  { id: 'overhere', name: 'Over Here!', cost: 0, kind: 'action', tags: ['rally'], roll: false, req: 'survivorsNear', always: [{ op: 'rally', n: 3 }], text: '3 survivors next door run to you.', flavor: '“This way! Come on!”', copies: 2 },
+  { id: 'everybodyout', name: 'Everybody Out!', cost: 1, kind: 'action', tags: ['rally'], roll: false, always: [{ op: 'evacuate' }], text: 'Every survivor takes 1 step to an exit. Any who reach it are out.', flavor: 'Pull the alarm.', copies: 2 },
+  { id: 'bottle', name: 'Make a Noise', cost: 0, kind: 'action', tags: ['lure'], roll: false, always: [{ op: 'killerMove', toward: 'lair', steps: 2 }], text: '{He} walks 2 steps back toward {his} lair.', flavor: 'Glass breaking, somewhere that isn’t here.', copies: 2 },
+  { id: 'ransack', name: 'Ransack', cost: 1, kind: 'action', tags: ['search'], roll: false, req: 'searchSpace', always: [{ op: 'search', draw: 4, keep: 2 }], text: 'Look at 4 items here, keep 2.', flavor: 'Tear the place apart.', copies: 3 },
 ];

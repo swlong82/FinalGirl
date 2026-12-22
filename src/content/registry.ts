@@ -21,6 +21,8 @@ import { harrowFarm } from './harrow-farm/location';
 import { harvestman } from './harvestman/killer';
 import { heroines } from './heroines/heroines';
 import { coreActions } from './actions';
+import { perks } from './perks';
+import { twists } from './twists';
 
 // Content registry. Add a new Feature (expansion) by registering its packs here.
 // Killers and locations are independent so any killer can stalk any location.
@@ -57,5 +59,5 @@ export function buildContent(locationId: string, killerId: string, heroineId: st
   const killer = KILLERS.find((k) => k.id === killerId);
   const heroine = HEROINES.find((h) => h.id === heroineId);
   if (!location || !killer || !heroine) throw new Error('Unknown content pack');
-  return { location, killer, heroine, actions: coreActions };
+  return { location, killer, heroine, actions: coreActions, perks, twists };
 }

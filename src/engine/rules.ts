@@ -1,5 +1,6 @@
 import { nextRand, pick, rollD6, shuffle } from './rng';
 import type {
+  Act,
   Action,
   ActionCardDef,
   Condition,
@@ -16,72 +17,93 @@ import type {
   ModKey,
   NodeId,
   NodeTag,
+  PerkDef,
   TieBreak,
+  Traits,
+  TwistDef,
 } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// LAST LIGHT v1.0 rules engine.
-// Turn = Action → Planning → Killer → Panic → Upkeep. Every effect runs through
-// one ordered queue; a player decision (move route, dice conversion, search
-// pick, reaction) pauses the queue as `pending` until the player answers.
+// LAST LIGHT v2.0 rules engine.
+// Her turn: walk, search, hit (1 nerve each), trick cards, items. Then his turn,
+// panic and upkeep run on their own, and she picks 1 of 3 cards for the next turn.
+// Three acts: each has its own share of his health; the last one is the Finale.
+// Every effect runs through one ordered queue; a player decision (push a roll,
+// pick a find, react, pick 1 of 3) pauses the queue as `pending`.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Tunables ────────────────────────────────────────────────────────────────
-export const HAND_LIMIT = 10;
-export const HAND_SLOTS = 2;
+export const HAND_LIMIT = 4; // trick cards she can hold
+export const OFFER = 3; // cards or upgrades to pick from
 export const MAX_HORROR = 6;
 export const DEFAULT_ESCORT = 2;
-export const VICTIM_POOL = 16;
+export const VICTIM_POOL = 15;
 export const SETUP_SURVIVORS = 2; // survivors on each setup-card spot at the start
 export const UPKEEP_ARRIVALS = 1; // survivors who wander in every Upkeep, until the supply runs out
-export const TERROR_DEAL = 10;
+export const ACT_TURNS = [6, 7]; // turns in Acts I and II; the Finale runs until one of them is dead
+export const BARS = [0.36, 0.55, 1.4]; // his health bar in each act, as a share of his printed health
+export const KNOCK_TOUGHER = [3, 3, 9]; // health added to each act's bar for every time he has got back up
+export const ACT_BLOODLUST = [0, 2, 4]; // bloodlust is at least this when the act begins
 export const PILE_SIZE = 4;
-export const CONVERT_COST = 2; // cards discarded to turn a partial into a success
-export const MAX_BUYUPS = 1; // partials that can be bought up in one roll
+export const SEARCH_LOOK = 2; // items a Search shows her
+export const MAX_GUARD = 2; // leftover nerve that can soften a blow
+export const ABILITY_AT = 3; // rescues that unlock her ability
+export const PERK_AT = [1, 4, 8, 12]; // rescues that let her pick an upgrade
 
 export interface DifficultyDef {
   label: string;
   text: string;
-  nerve: number; // Nerve each Planning phase resets to
-  track: number[]; // Horror Level 0..6 → dice in a Horror Roll
-  heroineTokens: number[]; // her hidden final-health token is drawn from these (0 = blank)
-  killerTokens: number[];
-  killerHp: number;
-  attack: number;
+  nerve: number; // nerve every turn starts with
+  track: number[]; // horror 0..6 → dice in a roll
+  lives: number; // last breaths
+  breath: number; // health she gets back up with
+  breathHit: number; // ...and the damage she does him on the way up
+  actHeal: number; // health she recovers between acts
+  killerHp: number; // his bars, scaled
+  attack: number[]; // he hits harder every act (on top of bloodlust, and of the Finale's own bonus)
 }
 
 export const DIFFICULTY: Record<Difficulty, DifficultyDef> = {
   story: {
     label: 'Matinee',
-    text: '6 nerve a turn, a gentler Horror track, a better final-health token for her and a worse one for {him}.',
-    nerve: 6,
-    track: [4, 4, 3, 3, 2, 2, 2],
-    heroineTokens: [1, 2, 3],
-    killerTokens: [0, 0, 2, 3],
-    killerHp: -2,
-    attack: 0,
+    text: 'For a first night, or a relaxed one: 4 nerve a turn, kinder dice, 3 last breaths.',
+    nerve: 4,
+    track: [5, 5, 4, 4, 3, 3, 3],
+    lives: 3,
+    breath: 4,
+    breathHit: 18,
+    actHeal: 4,
+    killerHp: 1.2,
+    attack: [0, 1, 2],
   },
   standard: {
     label: 'Midnight Show',
-    text: 'The intended experience. 5 nerve a turn.',
-    nerve: 5,
-    track: [3, 3, 3, 2, 2, 2, 2],
-    heroineTokens: [0, 1, 2, 3],
-    killerTokens: [0, 2, 3, 4],
-    killerHp: 0,
-    attack: 0,
+    text: 'The real thing: 3 nerve a turn, 1 last breath.',
+    nerve: 3,
+    track: [4, 4, 4, 3, 3, 2, 2],
+    lives: 1,
+    breath: 3,
+    breathHit: 12,
+    actHeal: 2,
+    killerHp: 1,
+    attack: [0, 1, 1],
   },
   nightmare: {
     label: 'Nightmare',
-    text: '4 nerve a turn, a harsh Horror track, and {he} is very hard to keep down.',
-    nerve: 4,
-    track: [3, 3, 2, 2, 2, 2, 1],
-    heroineTokens: [0, 1, 1, 2],
-    killerTokens: [2, 2, 3, 4],
+    text: 'For people who know him well: harsh dice, a tougher killer, no last breath.',
+    nerve: 3,
+    track: [4, 3, 3, 3, 2, 2, 1],
+    lives: 0,
+    breath: 0,
+    breathHit: 0,
+    actHeal: 1,
     killerHp: 1,
-    attack: 0,
+    attack: [0, 1, 1],
   },
 };
+
+/** The basic attack, as a card, so it rolls and adds up like every other attack. */
+export const BASIC_HIT: ActionCardDef = { id: 'hit', name: 'Hit', cost: 1, kind: 'action', tags: ['attack'], roll: true, req: 'reach', great: [{ op: 'damage', n: 3 }], good: [{ op: 'damage', n: 2 }], fail: [{ op: 'graze' }], text: 'Hit {him}.', flavor: '', copies: 0 };
 
 export const TIEBREAK: Record<TieBreak, { label: string; text: string }> = {
   adverse: { label: 'Player-adverse', text: 'When the rules leave a genuine tie, the outcome least favorable to you happens: {he} goes for you, takes the route toward you, kills the named survivor first.' },
@@ -140,6 +162,7 @@ export function itemDef(c: Content, id: string): ItemDef {
   return d;
 }
 export function actionDef(c: Content, id: string): ActionCardDef {
+  if (id === BASIC_HIT.id) return BASIC_HIT;
   const d = c.actions.find((a) => a.id === id);
   if (!d) throw new Error(`Unknown action card ${id}`);
   return d;
@@ -157,6 +180,30 @@ export function eventDef(c: Content, id: string): EventDef {
   if (!d) throw new Error(`Unknown event ${id}`);
   return d;
 }
+export function perkDef(c: Content, id: string): PerkDef {
+  const d = c.perks.find((x) => x.id === id);
+  if (!d) throw new Error(`Unknown upgrade ${id}`);
+  return d;
+}
+export function twistDef(c: Content, s: GameState): TwistDef | undefined {
+  return s.twist ? c.twists.find((x) => x.id === s.twist) : undefined;
+}
+
+const TRAIT_CACHE = new Map<string, Traits>();
+/** Everything that changes her right now: who she is, her upgrades, tonight's twist. */
+export function traits(c: Content, s: GameState): Traits {
+  const key = `${c.heroine.id}|${s.twist ?? ''}|${s.heroine.perks.join()}`;
+  let t = TRAIT_CACHE.get(key);
+  if (!t) {
+    const sum: Record<string, number | boolean> = {};
+    for (const src of [c.heroine.traits, twistDef(c, s)?.traits ?? {}, ...s.heroine.perks.map((id) => perkDef(c, id).traits)])
+      for (const [k, v] of Object.entries(src)) sum[k] = typeof v === 'number' ? ((sum[k] as number | undefined) ?? 0) + v : !!sum[k] || !!v;
+    t = sum as Traits;
+    TRAIT_CACHE.set(key, t);
+  }
+  return t;
+}
+
 export function nodeName(c: Content, id: NodeId): string {
   return c.location.nodes.find((n) => n.id === id)?.name ?? id;
 }
@@ -186,14 +233,9 @@ export function gimmick<K extends Gimmick['kind']>(c: Content, kind: K): Extract
   return g && g.kind === kind ? (g as Extract<Gimmick, { kind: K }>) : undefined;
 }
 
-/** Hand slots: 2, or more for a heroine with Deep Pockets. */
-export function handSlots(c: Content) {
-  return c.heroine.traits.handSlots ?? HAND_SLOTS;
-}
-
 /** An exit that works right now (the Last Bus shelter only while the bus waits). */
 export function exitOpen(c: Content, s: GameState, node: NodeId) {
-  if (!isExit(c, node)) return false;
+  if (!isExit(c, node) || s.lockedExit === node) return false;
   return !(c.location.rule.kind === 'bus' && hasTag(c, node, 'bus') && !s.env.bus);
 }
 export function openExits(c: Content, s: GameState): NodeId[] {
@@ -209,11 +251,11 @@ export function gateDown(c: Content, s: GameState, a: NodeId, b: NodeId) {
 export const GATE_NAMES = ['red', 'blue'];
 
 /** Where she (and the survivors) can step from `id`: shutters stop them unless she has the keys. */
-export function walkNeighbors(c: Content, s: GameState, id: NodeId, keys = !!c.heroine.traits.gateKeys): NodeId[] {
+export function walkNeighbors(c: Content, s: GameState, id: NodeId, keys = !!traits(c, s).gateKeys): NodeId[] {
   return keys ? neighbors(c, id) : neighbors(c, id).filter((n) => !gateDown(c, s, id, n));
 }
 /** BFS distances on foot, around closed shutters. */
-export function walkDistances(c: Content, s: GameState, from: NodeId, keys = !!c.heroine.traits.gateKeys): Record<NodeId, number> {
+export function walkDistances(c: Content, s: GameState, from: NodeId, keys = !!traits(c, s).gateKeys): Record<NodeId, number> {
   if (c.location.rule.kind !== 'shutters' || keys) return distances(c, from);
   const d: Record<NodeId, number> = { [from]: 0 };
   const q = [from];
@@ -236,9 +278,11 @@ export function haven(c: Content, s: GameState, node: NodeId) {
 
 /** The Corn: can she see him right now? */
 export function killerSeen(c: Content, s: GameState): boolean {
-  if (c.location.rule.kind !== 'corn' || c.heroine.traits.cornSight || s.env.revealed === s.round) return true;
-  if (!hasTag(c, s.killer.loc, 'corn')) return true;
-  return (distances(c, s.heroine.loc)[s.killer.loc] ?? 99) <= 1;
+  if (s.killer.down || s.env.revealed === s.round) return true;
+  const d = () => distances(c, s.heroine.loc)[s.killer.loc] ?? 99;
+  if (twistDef(c, s)?.special === 'deepDark' && d() > 2) return false; // Lights Out: only from close by
+  if (c.location.rule.kind !== 'corn' || traits(c, s).cornSight || !hasTag(c, s.killer.loc, 'corn')) return true;
+  return d() <= 1;
 }
 /** Where she believes he is: his location, or where she last saw him. */
 export function killerShownAt(c: Content, s: GameState): NodeId {
@@ -250,9 +294,9 @@ function updateSeen(c: Content, s: GameState) {
 
 /** The DJ's Set. */
 export const SONGS = [
-  { name: 'Fast Song', text: 'Your first move card each turn moves +1; {he} moves +1.', short: 'you both move +1' },
-  { name: 'Couples Skate', text: 'Lights down: hide +1 die, search −1 die.', short: 'hide +1, search −1' },
-  { name: 'Strobe', text: 'Dazzled: your reactions roll −1 die, and {he} hits +1.', short: '{he} hits +1, skip it' },
+  { name: 'Fast Song', text: 'Your first step each turn is free; {he} moves +1.', short: '1 free step, {he} moves +1' },
+  { name: 'Couples Skate', text: 'Lights down: hiding is safer, and a Search shows 1 item fewer.', short: 'good for hiding' },
+  { name: 'Strobe', text: 'Dazzled: {he} hits +1.', short: '{he} hits +1, skip it' },
 ];
 export function song(c: Content, s: GameState): number | undefined {
   return c.location.rule.kind === 'dj' ? (s.env.song ?? 0) : undefined;
@@ -264,7 +308,7 @@ export function ruleAction(c: Content): { tag: NodeTag; cost: number; label: str
     case 'campfire':
       return { tag: 'fire', cost: 1, label: 'Stoke', text: 'Stoke the fire: +2 fuel (3 at most)', effects: [{ op: 'fuel', n: 2 }] };
     case 'shutters':
-      return { tag: 'switch', cost: 1, label: 'Override', text: 'Swap the shutters: the closed set rolls up, the open set comes down', effects: [{ op: 'gates' }] };
+      return { tag: 'switch', cost: 1, label: 'Override', text: 'Swap which shutters are down', effects: [{ op: 'gates' }] };
     case 'dj':
       return { tag: 'booth', cost: 1, label: 'Skip song', text: 'Make the DJ skip to the next song', effects: [{ op: 'song' }] };
     case 'corn':
@@ -314,51 +358,74 @@ function expand<T extends { id: string; copies?: number }>(defs: T[]): string[] 
   return defs.flatMap((d) => Array(d.copies ?? 1).fill(d.id));
 }
 
-export function newGame(c: Content, seed: number, difficulty: Difficulty = 'standard', tiebreak: TieBreak = 'adverse'): GameState {
+export interface NightOptions {
+  /** A twist's id, 'none', or leave it out to draw one from `twists`. */
+  twist?: string;
+  /** Twists in tonight's draw (default: every one that needs no unlocking). */
+  twists?: string[];
+  daily?: string;
+  /** A keepsake: something she starts the night with. */
+  start?: { effects?: Effect[]; cards?: string[] };
+}
+
+/** His health bar this act. He can be knocked down in Acts I and II, but only the Finale is for keeps. */
+export function barSize(c: Content, difficulty: Difficulty, act: Act, knocks: number): number {
+  return Math.max(3, Math.round(c.killer.health * DIFFICULTY[difficulty].killerHp * BARS[act - 1]) + knocks * KNOCK_TOUGHER[act - 1]);
+}
+
+export function newGame(c: Content, seed: number, difficulty: Difficulty = 'standard', tiebreak: TieBreak = 'adverse', opts: NightOptions = {}): GameState {
   const dm = DIFFICULTY[difficulty];
-  const kHp = c.killer.health + dm.killerHp - 1;
+  const kHp = barSize(c, difficulty, 1, 0);
   const s: GameState = {
-    version: 2,
+    version: 3,
     seed,
     rng: seed >>> 0,
     uid: 1,
     packs: { location: c.location.id, killer: c.killer.id, heroine: c.heroine.id },
     difficulty,
     tiebreak,
+    daily: opts.daily,
     round: 1,
+    act: 1,
+    actTurn: 0,
     phase: 'action',
     heroine: {
       loc: c.location.setups[0].heroine,
-      health: c.heroine.health - 1,
-      maxHealth: c.heroine.health - 1,
-      token: 0,
+      health: c.heroine.health,
+      maxHealth: c.heroine.health,
+      lives: dm.lives,
       horror: c.killer.horror,
-      nerve: dm.nerve,
+      nerve: 0,
+      nerveNext: 0,
+      freeSteps: 0,
+      hits: 1,
+      searched: false,
       hand: [],
       items: [],
-      pack: [],
+      perks: [],
       hidden: false,
       rescued: 0,
-      resolve: 0,
       abilityUsed: false,
-      movesThisTurn: 0,
       horrorTakenThisTurn: 0,
-      broke: false,
-      leave: [],
-      bring: c.heroine.traits.escortCap ?? DEFAULT_ESCORT,
+      payback: 0,
+      attacked: false,
+      hurtTonight: 0,
+      breathsUsed: 0,
       stepsThisTurn: 0,
     },
     killer: {
       loc: c.location.lair,
       health: kHp,
       maxHealth: kHp,
-      token: 0,
+      down: false,
+      knocks: 0,
+      knockedThisAct: false,
       bloodlust: 0,
       stunned: 0,
       finale: false,
       power: 'hidden',
       powerHealth: 0,
-      attackBonus: dm.attack,
+      attackBonus: 0,
     },
     victims: Object.fromEntries(c.location.nodes.map((n) => [n.id, 0])),
     specials: [],
@@ -370,56 +437,107 @@ export function newGame(c: Content, seed: number, difficulty: Difficulty = 'stan
     slainThisTurn: 0,
     victimPool: VICTIM_POOL,
     mods: {},
-    tableau: {},
-    discard: [],
+    cardDeck: [],
+    perkDeck: [],
+    owed: 0,
     terrorDeck: [],
+    terrorNext: [],
     terrorDiscard: [],
     eventDeck: [],
     events: [],
     piles: {},
     spare: [],
     queue: [],
-    rearrange: false,
+    snares: [],
     env: { tideHigh: false, dark: false, cold: 0 },
     traps: [],
     captives: [],
+    attacks: 0,
     foundLore: [],
     log: [],
     fx: [],
   };
-  // Setup card, hidden final-health tokens.
   const setup = pick(s, c.location.setups);
   s.heroine.loc = setup.heroine;
   s.killer.loc = setup.killer;
-  s.heroine.token = pick(s, dm.heroineTokens);
-  s.killer.token = pick(s, dm.killerTokens);
-  // Action cards: starters in hand, everything else in the tableau.
-  for (const a of c.actions) {
-    s.tableau[a.id] = a.copies;
-    if (a.starter) {
-      s.tableau[a.id]--;
-      s.heroine.hand.push({ uid: s.uid++, id: a.id });
-    }
+  // Tonight's twist.
+  const pool = opts.twists ?? c.twists.filter((x) => !x.unlock).map((x) => x.id);
+  if (opts.twist !== 'none') s.twist = opts.twist ?? (pool.length ? pick(s, pool) : undefined);
+  const special = twistDef(c, s)?.special;
+  // Trick cards: hers to start with, the rest shuffled for the picks.
+  const cards = expand(c.actions);
+  for (const id of [...c.heroine.start, ...(opts.start?.cards ?? [])]) {
+    const i = cards.indexOf(id);
+    if (i >= 0) cards.splice(i, 1);
+    s.heroine.hand.push({ uid: s.uid++, id });
   }
-  // Terror deck: 10 of the killer + location cards.
-  s.terrorDeck = shuffle(s, expand(allTerror(c))).slice(0, TERROR_DEAL);
+  s.cardDeck = shuffle(s, cards);
+  s.perkDeck = shuffle(s, c.perks.map((x) => x.id));
+  // Terror cards: Act I leans on the place, Act II on him.
+  const place = shuffle(s, expand(c.location.terror));
+  const his = shuffle(s, expand(c.killer.terror));
+  const [a1, a2] = ACT_TURNS.map((n) => n - (special === 'earlyShow' ? 1 : 0));
+  const k1 = 1;
+  const k2 = a2 - 2;
+  s.terrorDeck = shuffle(s, [...place.splice(0, a1 - k1), ...his.splice(0, k1)]);
+  s.terrorNext = shuffle(s, [...place.splice(0, a2 - k2), ...his.splice(0, k2)]);
   // Item piles: one per search location, lore always included.
   const searchNodes = c.location.nodes.filter((n) => n.search).map((n) => n.id);
   const lore = expand(c.killer.items);
-  const pool = shuffle(s, expand(c.location.items));
-  const dealt = shuffle(s, [...pool.slice(0, Math.max(0, searchNodes.length * PILE_SIZE - lore.length)), ...lore]);
-  s.spare = pool.slice(Math.max(0, searchNodes.length * PILE_SIZE - lore.length));
-  searchNodes.forEach((n, i) => (s.piles[n] = { cards: dealt.filter((_, j) => j % searchNodes.length === i), up: true }));
+  const items = shuffle(s, expand(c.location.items));
+  const room = Math.max(0, searchNodes.length * PILE_SIZE - lore.length);
+  const dealt = shuffle(s, [...items.slice(0, room), ...lore]);
+  s.spare = items.slice(room);
+  searchNodes.forEach((n, i) => (s.piles[n] = { cards: dealt.filter((_, j) => j % searchNodes.length === i) }));
   log(s, `The feature begins. ${c.heroine.name} is at ${nodeName(c, s.heroine.loc)}. ${c.killer.name} waits at ${nodeName(c, s.killer.loc)}.`, 'info');
   for (const at of setup.npcs) placeVictims(c, s, at, SETUP_SURVIVORS);
   ruleSetup(c, s);
-  // Reveal one ongoing Event.
   s.eventDeck = shuffle(s, expand(c.location.events));
-  revealEvent(c, s);
+  if (s.twist) twistSetup(c, s);
+  startNerve(c, s);
+  if (opts.start?.effects) pushFront(s, opts.start.effects);
   drain(c, s);
   updateSeen(c, s);
   s.fx = [];
   return s;
+}
+
+/** Set up tonight's twist. */
+function twistSetup(c: Content, s: GameState) {
+  const tw = twistDef(c, s)!;
+  const h = s.heroine;
+  const k = s.killer;
+  log(s, `TONIGHT: ${tw.name}. ${tw.text}`, 'info');
+  const inner = shuffle(s, c.location.nodes.map((n) => n.id).filter((id) => !isExit(c, id) && id !== h.loc && id !== k.loc));
+  switch (tw.special) {
+    case 'oneWayOut':
+      s.lockedExit = pick(s, exits(c).filter((e) => !hasTag(c, e, 'bus')).sort());
+      break;
+    case 'earlyShow':
+      s.owed++;
+      break;
+    case 'snares':
+      s.snares = inner.slice(0, 3).map((at) => ({ at, n: 3 }));
+      break;
+    case 'boards':
+      for (const at of inner.slice(0, 3)) s.barricades[at] = 2;
+      break;
+    case 'oldWound':
+      k.health = Math.max(1, k.health - 3);
+      h.maxHealth -= 1;
+      h.health = h.maxHealth;
+      break;
+    case 'fullHouse':
+      for (const at of inner.slice(0, 2)) placeVictims(c, s, at, 2);
+      break;
+    case 'slowBurn':
+      k.bloodlust = 2;
+      break;
+    case 'pockets':
+      for (let i = 0; i < 2; i++) h.hand.push({ uid: s.uid++, id: s.cardDeck.shift()! });
+      break;
+  }
+  if (tw.setup) pushFront(s, tw.setup);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -440,6 +558,7 @@ function placeVictims(c: Content, s: GameState, at: NodeId, n: number): number {
 export function mod(c: Content, s: GameState, key: ModKey): number {
   let n = s.mods[key] ?? 0;
   for (const id of s.events) n += eventDef(c, id).ongoing?.[key] ?? 0;
+  n += twistDef(c, s)?.ongoing?.[key] ?? 0;
   return n;
 }
 
@@ -451,34 +570,29 @@ export function canAct(s: GameState) {
   return s.phase === 'action' && !s.outcome && !s.pending;
 }
 
-export function escortCap(c: Content) {
-  return c.heroine.traits.escortCap ?? DEFAULT_ESCORT;
+export function escortCap(c: Content, s: GameState) {
+  return DEFAULT_ESCORT + (traits(c, s).escortCap ?? 0);
 }
 
-export function abilityUnlocked(c: Content, s: GameState) {
-  return s.heroine.rescued >= c.heroine.rescue.slots.length;
+export function abilityUnlocked(_c: Content, s: GameState) {
+  return s.heroine.rescued >= ABILITY_AT;
 }
 
-// ── Items & inventory ───────────────────────────────────────────────────────
-export function handsUsed(c: Content, items: HeldItem[]) {
-  return items.reduce((n, i) => n + itemDef(c, i.id).hands, 0);
-}
-
-/** Items that work right now: anything in hand, plus anything that needs no hands. */
-export function activeItems(c: Content, s: GameState): HeldItem[] {
-  return [...s.heroine.items, ...s.heroine.pack.filter((i) => itemDef(c, i.id).hands === 0)];
-}
-
+// ── Items ───────────────────────────────────────────────────────────────────
 function gainItem(c: Content, s: GameState, id: string) {
   const d = itemDef(c, id);
-  const it: HeldItem = { uid: s.uid++, id, usesLeft: d.uses };
-  if (d.hands > 0 && handsUsed(c, s.heroine.items) + d.hands <= handSlots(c)) s.heroine.items.push(it);
-  else s.heroine.pack.push(it);
-  s.rearrange = true; // gaining an item is one of the two moments she may rearrange
+  const uses = d.uses !== undefined && traits(c, s).doubleUse ? d.uses * 2 : d.uses;
+  s.heroine.items.push({ uid: s.uid++, id, usesLeft: uses });
   log(s, `Found: ${d.name}.`, 'good');
   s.fx.push({ t: 'item' });
   if (d.lore && !s.foundLore.includes(d.id)) s.foundLore.push(d.id);
   if (d.onGain) pushFront(s, d.onGain);
+}
+
+/** How many items a Search shows her here and now. */
+export function searchLook(c: Content, s: GameState, base = SEARCH_LOOK): number {
+  const tool = Math.max(0, ...s.heroine.items.map((i) => itemDef(c, i.id).searchDice ?? 0));
+  return Math.max(1, base + tool + (traits(c, s).searchDice ?? 0) + mod(c, s, 'searchDice') - (s.env.dark ? 1 : 0) - (song(c, s) === 1 ? 1 : 0));
 }
 
 function spendUse(c: Content, s: GameState, it: HeldItem) {
@@ -486,19 +600,18 @@ function spendUse(c: Content, s: GameState, it: HeldItem) {
   it.usesLeft--;
   if (it.usesLeft <= 0) {
     s.heroine.items = s.heroine.items.filter((x) => x.uid !== it.uid);
-    s.heroine.pack = s.heroine.pack.filter((x) => x.uid !== it.uid);
     log(s, `${itemDef(c, it.id).name} is used up.`);
   }
 }
 
-/** Best weapon in hand that reaches `range`. */
+/** The best weapon she carries that reaches `range`: always the one she swings. */
 export function bestWeapon(c: Content, s: GameState, range: number): HeldItem | undefined {
   return s.heroine.items
     .filter((i) => {
       const d = itemDef(c, i.id);
       return d.damage && (d.range ?? [0]).includes(range) && (i.usesLeft === undefined || i.usesLeft > 0);
     })
-    .sort((a, b) => (itemDef(c, b.id).damage ?? 0) - (itemDef(c, a.id).damage ?? 0))[0];
+    .sort((a, b) => (itemDef(c, b.id).damage ?? 0) - (itemDef(c, a.id).damage ?? 0) || (a.usesLeft ?? 99) - (b.usesLeft ?? 99))[0];
 }
 
 export function loreBonus(c: Content, s: GameState) {
@@ -511,45 +624,24 @@ export function horrorDice(s: GameState): number {
   return track[Math.max(0, Math.min(track.length - 1, s.heroine.horror))];
 }
 
-/** Where every die in a Horror Roll comes from (for the roll and for the UI). */
+/** Where every die in a roll comes from (for the roll and for the UI). */
 export function rollBreakdown(c: Content, s: GameState, d: ActionCardDef): { total: number; parts: [string, number][] } {
-  const h = s.heroine;
-  const t = c.heroine.traits;
-  const parts: [string, number][] = [[`horror ${h.horror}`, horrorDice(s)]];
+  const parts: [string, number][] = [[`horror ${s.heroine.horror}`, horrorDice(s)]];
   const add = (label: string, n: number) => {
     if (n) parts.push([label, n]);
   };
-  /** A modifier split into its named sources: each ongoing Event, plus this turn's effects. */
+  /** A modifier split into its named sources: Events, tonight's twist, this turn's effects. */
   const addMod = (key: ModKey) => {
     for (const id of s.events) add(eventDef(c, id).name, eventDef(c, id).ongoing?.[key] ?? 0);
+    add(twistDef(c, s)?.name ?? '', twistDef(c, s)?.ongoing?.[key] ?? 0);
     add('this turn', s.mods[key] ?? 0);
   };
   add('card', d.dice ?? 0);
   addMod('rollDice');
-  if (d.tags.includes('search')) {
-    add(c.heroine.passive.name, t.searchDice ?? 0);
-    add('tool', Math.max(0, ...s.heroine.items.map((i) => itemDef(c, i.id).searchDice ?? 0)));
-    addMod('searchDice');
-    add('blackout', s.env.dark ? -1 : 0);
-    add('Couples Skate', song(c, s) === 1 ? -1 : 0);
-  }
   if (d.tags.includes('attack')) {
-    add(c.heroine.passive.name, t.attackDice ?? 0);
-    add('Resolve', h.resolve);
+    add('upgrades', traits(c, s).attackDice ?? 0);
     addMod('attackDice');
   }
-  if (d.tags.includes('hide')) {
-    add(c.heroine.passive.name, t.hideDice ?? 0);
-    addMod('hideDice');
-    add('blackout', s.env.dark ? 1 : 0);
-    add('Couples Skate', song(c, s) === 1 ? 1 : 0);
-    add('in the corn', c.location.rule.kind === 'corn' && hasTag(c, h.loc, 'corn') ? 1 : 0);
-  }
-  if (d.kind === 'reaction') {
-    add(c.heroine.passive.name, t.reactDice ?? 0);
-    add('Strobe', song(c, s) === 2 ? -1 : 0);
-  }
-  if (d.tags.includes('move')) add(c.heroine.passive.name, t.moveDice ?? 0);
   return { total: Math.max(1, parts.reduce((n, [, v]) => n + v, 0)), parts };
 }
 
@@ -557,69 +649,45 @@ export function rollPool(c: Content, s: GameState, d: ActionCardDef): number {
   return rollBreakdown(c, s, d).total;
 }
 
-/** Light attacks (Shove, Swing) take no weapon, lore or focus bonus: those reward the heavy cards. */
-function lightAttack(c: Content, s: GameState) {
-  return !!(s.rolling && actionDef(c, s.rolling.card).light);
-}
-
-function summarize(s: GameState, label: string, dice: number[], converted: number[], rerolled: boolean): DiceRoll {
+function summarize(s: GameState, label: string, dice: number[], converted: number[]): DiceRoll {
   const successes = dice.filter((d) => d >= 5).length + converted.length;
   const partials = dice.filter((d, i) => d >= 3 && d <= 4 && !converted.includes(i)).length;
   const band = successes >= 2 ? 'great' : successes === 1 ? 'good' : 'fail';
-  return { id: s.uid++, label, dice, converted, successes, partials, band, rerolled };
+  return { id: s.uid++, label, dice, converted, successes, partials, band };
 }
 
-/**
- * Would a buy-up change anything she cares about? Not when it's a reaction
- * whose current row already blocks the whole hit and the better row adds
- * nothing else (Duck's "block 1" against a 1-damage swing).
- */
-export function buyUpMatters(c: Content, s: GameState): boolean {
+/** Would one more hit change the result? Only an almost (3–4) can be pushed, once a roll, and not when she's already terrified. */
+export function canPush(c: Content, s: GameState): boolean {
   const r = s.rolling;
-  if (!r) return false;
-  const d = actionDef(c, r.card);
-  const succ = r.dice.filter((v) => v >= 5).length + r.converted.length;
-  if (succ >= 2) return false;
-  const band = (n: number) => (n >= 2 ? d.great : n === 1 ? d.good : d.fail) ?? [];
-  if (!r.reaction || !s.attack) return true;
-  const block = (effs: Effect[]) => effs.reduce((n, e) => n + (e.op === 'block' ? e.n : 0), 0);
-  const rest = (effs: Effect[]) => JSON.stringify(effs.filter((e) => e.op !== 'block'));
-  const now = band(succ);
-  return !(block(now) >= s.attack.damage && rest(now) === rest(band(succ + 1)));
+  if (!r || r.converted.length) return false;
+  if (s.heroine.horror >= MAX_HORROR && !traits(c, s).freePush) return false;
+  const hits = r.dice.filter((v) => v >= 5).length;
+  return hits < 2 && r.dice.some((v) => v === 3 || v === 4);
 }
 
-export function canConvert(s: GameState): boolean {
-  const r = s.rolling;
-  if (!r) return false;
-  const any = r.dice.some((d, i) => d >= 3 && d <= 4 && !r.converted.includes(i));
-  return any && r.converted.length < MAX_BUYUPS && s.heroine.hand.length >= CONVERT_COST;
-}
-
-function startRoll(c: Content, s: GameState, cardUid: number, d: ActionCardDef, reaction: boolean) {
+function startRoll(c: Content, s: GameState, d: ActionCardDef, reaction: boolean, at: 'killer' | 'minion') {
   const n = rollPool(c, s, d);
-  let dice = Array.from({ length: n }, () => rollD6(s));
-  let rerolled = false;
-  if ((s.mods.rerollNext ?? 0) > 0) {
-    s.mods.rerollNext = (s.mods.rerollNext ?? 1) - 1;
-    dice = dice.map((x) => (x >= 5 ? x : rollD6(s)));
-    rerolled = true;
-  }
-  const range = s.heroine.loc === s.killer.loc ? 0 : (distances(c, s.heroine.loc)[s.killer.loc] ?? 99);
-  s.rolling = { uid: cardUid, dice, converted: [], card: d.id, reaction, range };
-  s.lastRoll = { ...summarize(s, d.name, dice, [], rerolled), parts: rollBreakdown(c, s, d).parts };
+  const dice = Array.from({ length: n }, () => rollD6(s));
+  s.rolling = { dice, converted: [], card: d.id, reaction, range: rangeTo(c, s), at };
+  s.lastRoll = { ...summarize(s, d.name, dice, []), parts: rollBreakdown(c, s, d).parts };
   s.fx.push({ t: 'dice' });
-  if (canConvert(s)) s.pending = { kind: 'roll', card: d.id, reaction };
+  if (canPush(c, s)) s.pending = { kind: 'roll', card: d.id, reaction };
   else finishRoll(c, s);
+}
+
+/** Steps between her and him. */
+export function rangeTo(c: Content, s: GameState): number {
+  return s.heroine.loc === s.killer.loc ? 0 : (distances(c, s.heroine.loc)[s.killer.loc] ?? 99);
 }
 
 function finishRoll(c: Content, s: GameState) {
   const r = s.rolling!;
   const d = actionDef(c, r.card);
-  const roll = { ...summarize(s, d.name, r.dice, r.converted, !!s.lastRoll?.rerolled), parts: s.lastRoll?.parts };
+  const roll = { ...summarize(s, d.name, r.dice, r.converted), parts: s.lastRoll?.parts };
   s.lastRoll = roll;
   s.pending = undefined;
   const effs = d[roll.band] ?? [];
-  log(s, `${d.name}: ${roll.successes} success${roll.successes === 1 ? '' : 'es'}${r.converted.length ? ` (${r.converted.length} bought with cards)` : ''}.`, roll.band === 'fail' ? 'bad' : 'info');
+  log(s, `${d.name}: ${roll.successes ? `${roll.successes} hit${roll.successes === 1 ? '' : 's'}` : 'no hits'}${r.converted.length ? ' (one pushed)' : ''}.`, roll.band === 'fail' ? 'bad' : 'info');
   pushFront(s, [...effs, ...(r.reaction ? [{ op: '_reactDone' } as Effect] : [])]);
   // Keep the range for damage resolution until the card's effects are done.
 }
@@ -627,13 +695,13 @@ function finishRoll(c: Content, s: GameState) {
 // ── Horror, health, damage ──────────────────────────────────────────────────
 export function addHorror(c: Content, s: GameState, n: number) {
   const h = s.heroine;
-  if (n > 0 && c.heroine.traits.ignoreFirstHorror && h.horrorTakenThisTurn === 0 && s.phase === 'hunter') {
+  if (n > 0 && traits(c, s).ignoreFirstHorror && h.horrorTakenThisTurn === 0) {
     h.horrorTakenThisTurn++;
     n -= 1;
     log(s, `${c.heroine.name} steadies herself. She's seen this movie before.`, 'good');
     if (n <= 0) return;
   }
-  if (n > 0 && s.phase === 'hunter') h.horrorTakenThisTurn++;
+  if (n > 0) h.horrorTakenThisTurn++;
   const before = h.horror;
   const raw = h.horror + n;
   h.horror = Math.max(0, Math.min(MAX_HORROR, raw));
@@ -647,9 +715,6 @@ export function addHorror(c: Content, s: GameState, n: number) {
       log(s, 'Her terror spills over, and {he} feeds on it. (Bloodlust +1, once a turn.)', 'killer');
       addBloodlust(c, s, 1);
     }
-  } else if (raw < 0) {
-    log(s, 'Perfectly calm. (+1 nerve.)', 'good');
-    h.nerve += -raw;
   }
 }
 
@@ -657,34 +722,36 @@ function hurtHeroine(c: Content, s: GameState, n: number) {
   const h = s.heroine;
   if (n <= 0) return;
   h.health -= n;
+  h.hurtTonight += n;
+  h.payback = Math.max(h.payback, traits(c, s).payback ?? 0);
   s.fx.push({ t: 'wound', n });
   if (h.health > 0) return;
-  const over = -h.health;
   h.health = 0;
-  if (h.token === null) {
+  if (h.lives <= 0) {
     s.down = { ...s.down, heroine: true };
     return;
   }
-  if (over <= 0) {
-    log(s, 'She is down to her last ounce of strength.', 'bad');
-    return;
+  h.lives--;
+  h.breathsUsed++;
+  const dm = DIFFICULTY[s.difficulty];
+  h.health = Math.min(h.maxHealth, dm.breath);
+  log(s, `LAST BREATH. She should be dead. She gets up anyway, on ${h.health} health, and lands one on {him}.${h.lives ? '' : ' Next time she stays down.'}`, 'good');
+  s.fx.push({ t: 'revive', who: 'heroine', n: h.health });
+  hurtKiller(c, s, dm.breathHit);
+  // The blow is over and so is the rest of his turn: he's thrown back toward {his} lair.
+  if (s.phase === 'hunter') {
+    s.attack = undefined;
+    s.pending = undefined;
+    s.rolling = undefined;
+    const i = s.queue.findIndex((q) => q.op === '_phase');
+    s.queue = i >= 0 ? s.queue.slice(i) : [];
+    pushFront(s, [{ op: 'killerMove', toward: 'lair', steps: 2 }]);
   }
-  const t = h.token;
-  h.token = null;
-  if (t <= 0) {
-    log(s, 'Her second-chance token is blank.', 'bad');
-    s.down = { ...s.down, heroine: true };
-    return;
-  }
-  h.health = Math.min(h.maxHealth, t);
-  log(s, `She should be dead. She gets up anyway: her second-chance token was ${t}, so she's back on ${t} health. The current phase ends.`, 'good');
-  s.fx.push({ t: 'revive', who: 'heroine', n: t });
-  endCurrentPhase(c, s);
 }
 
 function hurtKiller(c: Content, s: GameState, n: number) {
   const k = s.killer;
-  if (n <= 0) return;
+  if (n <= 0 || k.down) return;
   if (k.power === 'active' && k.powerHealth > 0) {
     const a = Math.min(n, k.powerHealth);
     k.powerHealth -= a;
@@ -697,85 +764,88 @@ function hurtKiller(c: Content, s: GameState, n: number) {
     s.fx.push({ t: 'hit', n: a });
     if (n <= 0) return;
   }
-  k.health -= n;
+  k.health = Math.max(0, k.health - n);
   s.fx.push({ t: 'hit', n });
   log(s, `${c.killer.name} takes ${n} damage.`, 'good');
   if (k.health > 0) return;
-  const over = -k.health;
-  k.health = 0;
-  if (k.token === null) {
+  if (s.act === 3) {
     s.down = { ...s.down, killer: true };
     return;
   }
-  if (over <= 0) {
-    log(s, `${c.killer.name} drops to 0 and staggers. The next hit reveals the second-chance token.`, 'good');
-    return;
-  }
-  const t = k.token;
-  k.token = null;
-  if (t <= 0) {
-    s.down = { ...s.down, killer: true };
-    return;
-  }
-  k.health = t;
-  k.maxHealth = Math.max(k.maxHealth, t);
-  log(s, `${c.killer.revive.name.toUpperCase()}: ${c.killer.revive.text} (Backup token: ${t}, back up with ${t} health.) The current phase ends.`, 'killer');
-  s.fx.push({ t: 'revive', who: 'killer', n: t });
-  endCurrentPhase(c, s);
-  pushFront(s, c.killer.revive.effects);
+  // Knocked down: gone for one quiet turn. He gets back up. They always do.
+  k.down = true;
+  k.downTurn = s.round;
+  k.knocks++;
+  k.loc = '';
+  k.stunned = 0;
+  k.posed = undefined;
+  k.lured = undefined;
+  s.minions = [];
+  log(s, `${c.killer.name} goes down. When she looks again, {he} is gone. One quiet turn, then {he}’s back.`, 'good');
+  s.fx.push({ t: 'knockdown' });
+  if (!k.knockedThisAct) s.owed++;
+  else pushFront(s, [{ op: 'drawItem', n: 1 }]);
+  k.knockedThisAct = true;
 }
 
-/** Her attack: a weapon that reaches, lore and focus add to it, but only if it deals at least 1. */
-function heroineAttack(c: Content, s: GameState, base: number) {
-  if (base <= 0) {
-    log(s, 'No damage.', 'bad');
-    return;
-  }
+/** He gets back up at his lair, tougher and angrier. */
+function getUp(c: Content, s: GameState) {
+  const k = s.killer;
+  k.down = false;
+  k.loc = c.location.lair;
+  k.maxHealth = barSize(c, s.difficulty, s.act, k.knocks);
+  k.health = k.maxHealth;
+  log(s, `${c.killer.revive.name.toUpperCase()}: ${c.killer.revive.text}`, 'killer');
+  s.fx.push({ t: 'revive', who: 'killer', n: k.health });
+  s.fx.push({ t: 'kstep', at: k.loc, seen: killerSeen(c, s), jump: true });
+  addBloodlust(c, s, 1);
+}
+
+/**
+ * What an attack adds up to, part by part (the UI shows it before she swings, too). A card does
+ * what it says; her Hit is the one that grows, with her weapon, his secrets and her upgrades.
+ */
+export function attackParts(c: Content, s: GameState, d: ActionCardDef, base: number, range: number, at: 'killer' | 'minion' = 'killer'): [string, number][] {
   const h = s.heroine;
-  const range = h.loc === s.killer.loc ? 0 : (distances(c, h.loc)[s.killer.loc] ?? 99);
-  const killerOk = range === 0 || !!bestWeapon(c, s, range);
-  const minionsHere = minionsAt(s, h.loc).length > 0;
-  // With both in reach she must choose: him, or the minions. Never both.
-  // Against several minions she also chooses how to divide the damage.
-  const mins = minionsAt(s, h.loc);
-  const splitMatters = mins.length > 1 && minionDamage(c, s, base) < mins.reduce((n, m) => n + m.health, 0);
-  if (minionsHere && (killerOk || splitMatters)) s.pending = { kind: 'aim', base, range, killer: killerOk };
-  else if (killerOk) hitKiller(c, s, base, range);
-  else if (minionsHere) hitMinions(c, s, base);
-  else log(s, 'Out of reach.', 'bad');
+  const t = traits(c, s);
+  const parts: [string, number][] = [[d.name, base]];
+  const add = (label: string, n: number) => {
+    if (n) parts.push([label, n]);
+  };
+  if (d.id === BASIC_HIT.id) {
+    const w = bestWeapon(c, s, range);
+    if (w) add(itemDef(c, w.id).name, itemDef(c, w.id).damage ?? 0);
+    if (at === 'killer') add(loreBonus(c, s) > 1 ? `${loreBonus(c, s)} secrets` : 'a secret', loreBonus(c, s));
+    add('upgrades', (t.hitBonus ?? 0) + (s.killer.finale ? t.finaleDamage ?? 0 : 0) + (h.horror <= 2 ? t.calmDamage ?? 0 : 0) + (t.packrat ?? 0) * Math.floor(h.items.length / 4) + (t.savedDamage ?? 0) * Math.floor(s.saved / 4));
+  }
+  add(twistDef(c, s)?.name ?? 'upgrades', t.damageBonus ?? 0);
+  add('payback', h.payback);
+  add('psyched up', s.mods.damage ?? 0);
+  return parts;
 }
 
-function hitKiller(c: Content, s: GameState, base: number, range: number) {
-  const card = s.rolling ? actionDef(c, s.rolling.card).name : 'Hit';
-  if (lightAttack(c, s)) {
-    const lb = c.heroine.traits.lightBonus ?? 0;
-    damageBreakdown(s, lb ? [[card, base], [c.heroine.passive.name, lb]] : [[card, base]], true);
-    return hurtKiller(c, s, base + lb);
-  }
-  // Where every point came from, so a 7-damage hit off "2 successes" makes sense.
-  const parts: [string, number][] = [[card, base]];
-  const w = bestWeapon(c, s, range);
-  if (w) {
-    const wd = itemDef(c, w.id).damage ?? 0;
-    if (wd) parts.push([itemDef(c, w.id).name, wd]);
-    if (!c.heroine.traits.durableWeapons) spendUse(c, s, w);
-  }
-  const lore = loreBonus(c, s);
-  if (lore) parts.push([lore > 1 ? `${lore} lore items` : 'lore item', lore]);
-  if (s.mods.damage) parts.push(['Psych Up', s.mods.damage]);
-  s.mods.damage = 0;
-  damageBreakdown(s, parts, false);
-  hurtKiller(c, s, parts.reduce((n, [, v]) => n + v, 0));
-}
-
-function damageBreakdown(s: GameState, parts: [string, number][], light: boolean) {
+/** Her attack lands. */
+function heroineAttack(c: Content, s: GameState, base: number) {
+  const h = s.heroine;
+  const r = s.rolling;
+  const d = r ? actionDef(c, r.card) : BASIC_HIT;
+  if (base <= 0) return;
+  const at = r?.at ?? 'killer';
+  const range = r?.range ?? rangeTo(c, s);
+  const w = bestWeapon(c, s, at === 'minion' ? 0 : range);
+  const parts = attackParts(c, s, d, base, at === 'minion' ? 0 : range, at);
   const total = parts.reduce((n, [, v]) => n + v, 0);
+  if (w && d.id === BASIC_HIT.id && !traits(c, s).durableWeapons) spendUse(c, s, w);
+  h.payback = 0;
+  s.mods.damage = 0;
+  s.attacks++;
   if (parts.length > 1) log(s, `Damage ${total} = ${parts.map(([l, v]) => `${l} ${v}`).join(' + ')}.`, 'info');
-  else if (light) log(s, `${parts[0][0]} is a light attack: weapons, lore and Psych Up don't add.`, 'info');
-  s.fx.push({ t: 'damage', parts, light });
+  s.fx.push({ t: 'damage', parts, light: false });
+  if (at === 'killer') hurtKiller(c, s, total);
+  else hitMinions(c, s, total);
 }
 
-const SEQUENCING = new Set<Effect['op']>(['_strike', '_reactDone', '_clearMods', '_terror', '_phase', '_behavior', '_finaleCheck', '_rule', '_minion', '_minionsAll', 'minionsAct', 'enemiesAct', 'target', 'hunt', 'attack', 'move', 'search']);
+const SEQUENCING = new Set<Effect['op']>(['_strike', '_reactDone', '_clearMods', '_terror', '_phase', '_behavior', '_actCheck', '_offer', '_rule', '_minion', '_minionsAll', 'minionsAct', 'enemiesAct', 'target', 'hunt', 'attack', 'search']);
 
 function settle(c: Content, s: GameState) {
   if (!s.down || s.outcome) return;
@@ -814,6 +884,7 @@ export function killerAttack(c: Content, s: GameState) {
   return Math.max(
     0,
     bloodlustLevel(c, s).attack +
+      DIFFICULTY[s.difficulty].attack[s.act - 1] +
       (k.finale ? c.killer.finale.attack ?? 0 : 0) +
       (k.power === 'active' ? c.killer.power.attack ?? 0 : 0) +
       mod(c, s, 'killerAttack') +
@@ -831,7 +902,7 @@ export function killerMoveValue(c: Content, s: GameState) {
   const k = s.killer;
   const sg = song(c, s);
   return Math.max(
-    0,
+    1,
     killerBaseMove(c, s) +
       (k.finale ? c.killer.finale.move ?? 0 : 0) +
       (k.power === 'active' ? c.killer.power.move ?? 0 : 0) +
@@ -924,7 +995,7 @@ function capture(c: Content, s: GameState, at: NodeId, timer: number) {
   log(s, `${c.killer.name} drags ${who} away from ${nodeName(c, at)} to ${nodeName(c, c.location.lair)}, alive. (${timer} turns to get there.)`, 'killer');
   s.fx.push({ t: 'env', text: 'Taken', src: 'killer', msg: `${who === 'a survivor' ? 'A survivor was' : `${who} was`} dragged off to ${nodeName(c, c.location.lair)}, alive. Get there in ${timer} turns to free them.` });
   if (s.heroine.loc === at) pushFront(s, [{ op: 'horror', n: 1 }]);
-  addBloodlust(c, s, 1);
+  if (s.slainThisTurn++ === 0) addBloodlust(c, s, 1);
 }
 
 /** A captive's time runs out. */
@@ -973,7 +1044,7 @@ function eliminate(c: Content, s: GameState, at: NodeId, by = c.killer.name) {
     s.victims[at]--;
     log(s, `${by} kills a survivor at ${nodeName(c, at)}.`, 'killer');
   }
-  addBloodlust(c, s, 1);
+  if (s.slainThisTurn === 1) addBloodlust(c, s, 1); // once a turn, however many die
 }
 
 /** On an exit during the Action phase: everyone there with her is rescued. */
@@ -983,38 +1054,37 @@ function checkRescue(c: Content, s: GameState) {
   rescueAt(c, s, h.loc);
 }
 
-/** Everyone at `at` gets out (with her, or on the Last Bus without her). Each fills a rescue slot. */
+/** Everyone at `at` gets out. Each one pays her back: a small lift, her ability, or an upgrade to pick. */
 function rescueAt(c: Content, s: GameState, at: NodeId, how = `out through ${nodeName(c, at)}`) {
   const h = s.heroine;
-  const regular = s.victims[at] ?? 0;
+  const t = traits(c, s);
   const named = specialsAt(s, at);
-  const n = regular + named.length;
+  const n = (s.victims[at] ?? 0) + named.length;
   if (n <= 0) return;
   s.victims[at] = 0;
   s.specials = s.specials.filter((x) => x.at !== at);
   s.saved += n;
   log(s, `${n === 1 ? 'A survivor gets' : `${n} survivors get`} ${how}. Rescued!`, 'good');
   s.fx.push({ t: 'saved', n });
-  const slots = c.heroine.rescue.slots;
   const effs: Effect[] = [];
-  const fill = () => {
-    const slot = h.rescued < slots.length ? slots[h.rescued] : c.heroine.rescue.repeat;
-    h.rescued++;
-    log(s, `Rescue reward: ${slot.text}`, 'good');
-    effs.push(...slot.effects);
-    if (h.rescued === slots.length) {
-      log(s, `Every rescue slot is full. ${c.heroine.ability.name} is unlocked.`, 'good');
-      s.fx.push({ t: 'unlock' });
-    }
-  };
   for (const x of named) {
     const d = specialDef(c, x.id);
     s.specialsGone.push({ id: x.id, how: 'rescued' });
     log(s, `${d.name} makes it out.`, 'good');
-    fill();
     effs.push(...d.rescue);
   }
-  for (let i = 0; i < regular; i++) fill();
+  // Her own lift comes once a trip; upgrades and her ability count every person.
+  effs.push(...c.heroine.rescue.effects);
+  if (t.rescueHeal) effs.push({ op: 'heal', n: t.rescueHeal });
+  if (t.rescueNerve) effs.push({ op: 'nerve', n: t.rescueNerve });
+  for (let i = 0; i < n; i++) {
+    h.rescued++;
+    if (PERK_AT.includes(h.rescued)) s.owed++;
+    if (h.rescued === ABILITY_AT) {
+      log(s, `${c.heroine.ability.name} is unlocked: ${c.heroine.ability.text}`, 'good');
+      s.fx.push({ t: 'unlock' });
+    }
+  }
   runNow(c, s, effs);
 }
 
@@ -1050,12 +1120,10 @@ function panicAt(c: Content, s: GameState, at: NodeId) {
 
 /** Who would come with her from `from` to `to`: named survivors first, then the crowd, up to her limit. */
 export function followPlan(c: Content, s: GameState, from: NodeId, to: NodeId): { specials: string[]; regular: number; count: number } {
-  const none = { specials: [], regular: 0, count: 0 };
-  if (to === s.killer.loc) return none; // they won't walk into him
-  let room = Math.max(0, Math.min(s.heroine.bring, escortCap(c)));
+  if (to === s.killer.loc) return { specials: [], regular: 0, count: 0 }; // they won't walk into him
+  let room = escortCap(c, s);
   const specials: string[] = [];
   for (const x of specialsAt(s, from)) {
-    if ((s.heroine.leave ?? []).includes(x.id)) continue; // she asked them to stay put
     const w = specialDef(c, x.id).trait === 'heavy' ? 2 : 1;
     if (w <= room) {
       specials.push(x.id);
@@ -1071,15 +1139,14 @@ export function followers(c: Content, s: GameState, from: NodeId, to: NodeId) {
   return followPlan(c, s, from, to).count;
 }
 
-function moveHeroine(c: Content, s: GameState, to: NodeId) {
+function moveHeroine(c: Content, s: GameState, to: NodeId, everyone = false) {
   const h = s.heroine;
   const from = h.loc;
-  const plan = followPlan(c, s, from, to);
+  const plan = everyone ? { specials: specialsAt(s, from).map((x) => x.id), regular: s.victims[from] ?? 0 } : followPlan(c, s, from, to);
   s.victims[from] -= plan.regular;
   s.victims[to] = (s.victims[to] ?? 0) + plan.regular;
   for (const x of s.specials) if (plan.specials.includes(x.id)) x.at = to;
   h.loc = to;
-  h.hidden = false;
   s.fx.push({ t: 'move' });
   const names = plan.specials.map((id) => specialDef(c, id).name);
   const who = [...names, ...(plan.regular ? [`${plan.regular} survivor${plan.regular > 1 ? 's' : ''}`] : [])].join(' and ');
@@ -1094,12 +1161,12 @@ function moveHeroine(c: Content, s: GameState, to: NodeId) {
 function springTrap(c: Content, s: GameState, at: NodeId): boolean {
   if (!s.traps?.includes(at)) return false;
   s.traps = s.traps.filter((t) => t !== at);
-  if (c.heroine.traits.trapSense) {
-    log(s, `She spots the trap at ${nodeName(c, at)} and springs it with a stick. (${c.heroine.passive.name}.)`, 'good');
+  if (traits(c, s).trapSense) {
+    log(s, `She spots the trap at ${nodeName(c, at)} and springs it with a stick.`, 'good');
     return false;
   }
-  log(s, `SNAP. A steel trap at ${nodeName(c, at)} bites her leg: 1 damage, and she stops there.`, 'bad');
-  s.fx.push({ t: 'env', text: 'Trap!', src: 'killer', msg: 'SNAP. A steel trap: 1 damage, and your move ends here.' });
+  log(s, `SNAP. A steel trap at ${nodeName(c, at)} bites her leg: 1 damage.`, 'bad');
+  s.fx.push({ t: 'env', text: 'Trap!', src: 'killer', msg: 'SNAP. A steel trap: 1 damage.' });
   hurtHeroine(c, s, 1);
   return true;
 }
@@ -1148,7 +1215,7 @@ function specialsUpkeep(c: Content, s: GameState) {
 
 /** Resolve a spawn location keyword. */
 function spawnSpot(c: Content, s: GameState, at: NodeId | 'random' | 'farFromKiller' | 'nearKiller' | 'awayFromKiller'): NodeId {
-  const k = s.killer;
+  const k = { loc: s.killer.loc || c.location.lair };
   const h = s.heroine;
   const ex = exits(c);
   let spot = at;
@@ -1208,50 +1275,34 @@ function minionStep(c: Content, s: GameState, m: { loc: NodeId }, to: NodeId) {
     return;
   }
   m.loc = to;
+  if (tripSnare(c, s, to, c.killer.minions!.name)) s.minions = s.minions.filter((x) => x !== m);
 }
 
-/** Her attack on the minions in her location: damage may be split between them; excess is lost. */
-/** Total damage an attack would deal to minions: base + a melee weapon + focus. Lore never applies. */
-export function minionDamage(c: Content, s: GameState, base: number) {
-  if (lightAttack(c, s)) return base + (c.heroine.traits.lightBonus ?? 0);
-  const w = bestWeapon(c, s, 0);
-  return base + (w ? itemDef(c, w.id).damage ?? 0 : 0) + (s.mods.damage ?? 0);
-}
-
-/** The default split: finish off the weakest first. */
-export function autoSplit(c: Content, s: GameState, base: number): Record<number, number> {
-  let dmg = minionDamage(c, s, base);
-  const out: Record<number, number> = {};
-  for (const m of minionsAt(s, s.heroine.loc).sort((a, b) => a.health - b.health || a.uid - b.uid)) {
-    const a = Math.min(dmg, m.health);
-    out[m.uid] = a;
-    dmg -= a;
-  }
-  return out;
-}
-
-/** Her attack on the minions in her location. She divides the damage; whatever she doesn't assign, or overkills, is lost. */
-function hitMinions(c: Content, s: GameState, base: number, split?: Record<number, number>) {
+/** Her attack on the minions where she stands: the weakest go down first; what's left over is lost. */
+function hitMinions(c: Content, s: GameState, total: number) {
   const def = c.killer.minions!;
-  const total = minionDamage(c, s, base);
-  const plan = split ?? autoSplit(c, s, base);
-  if (!lightAttack(c, s)) {
-    const w = bestWeapon(c, s, 0);
-    if (w && !c.heroine.traits.durableWeapons) spendUse(c, s, w);
-    s.mods.damage = 0;
-  }
+  let left = total;
   let killed = 0;
-  let used = 0;
-  for (const m of minionsAt(s, s.heroine.loc)) {
-    const a = Math.min(plan[m.uid] ?? 0, m.health);
+  for (const m of minionsAt(s, s.heroine.loc).sort((a, b) => a.health - b.health || a.uid - b.uid)) {
+    const a = Math.min(left, m.health);
     m.health -= a;
-    used += a;
+    left -= a;
     if (a > 0 && m.health <= 0) killed++;
   }
   s.minions = s.minions.filter((m) => m.health > 0);
-  s.fx.push({ t: 'hit', n: base });
-  const wasted = total - used;
-  log(s, killed ? `${killed} ${killed === 1 ? def.name : def.plural} destroyed.${wasted > 0 ? ` (${wasted} damage lost.)` : ''}` : `The ${def.plural} take ${used} damage and keep coming.`, 'good');
+  s.fx.push({ t: 'hit', n: total });
+  log(s, killed ? `${killed} ${killed === 1 ? def.name : def.plural} destroyed.` : `The ${def.plural} take ${total} damage and keep coming.`, 'good');
+}
+
+/** One of her tripwires goes off under an enemy. Returns true if there was one. */
+function tripSnare(c: Content, s: GameState, at: NodeId, who: string): boolean {
+  const i = s.snares.findIndex((x) => x.at === at);
+  if (i < 0) return false;
+  const [sn] = s.snares.splice(i, 1);
+  log(s, `${who} walks into her tripwire at ${nodeName(c, at)}.`, 'good');
+  s.fx.push({ t: 'snare', at });
+  if (who === c.killer.name) hurtKiller(c, s, sn.n);
+  return true;
 }
 
 // ── Effect queue ────────────────────────────────────────────────────────────
@@ -1281,25 +1332,45 @@ export function drain(c: Content, s: GameState) {
   if (s.phase === 'action') {
     freeCaptives(c, s);
     checkRescue(c, s);
-    if ((s.heroine.nerve < 0 || s.heroine.broke) && !s.pending) {
-      log(s, 'Out of nerve. Her turn is over.', 'bad');
-      endActionPhase(c, s);
-    }
   }
+  if (!s.pending && s.owed > 0 && !s.outcome) offerPerk(c, s, s.phase === 'action' ? (s.round === 1 && !s.heroine.rescued ? 'start' : 'rescue') : s.actTurn === 0 ? 'act' : 'rescue');
 }
 
-/** Revival, or an "end the phase" effect: skip straight to the next phase. */
-function endCurrentPhase(c: Content, s: GameState) {
-  s.pending = undefined;
-  s.attack = undefined;
-  s.rolling = undefined;
-  if (s.phase === 'action') {
-    s.queue = [];
-    endActionPhase(c, s);
-  } else {
-    const i = s.queue.findIndex((q) => q.op === '_phase');
-    s.queue = i >= 0 ? s.queue.slice(i) : [];
+// ── Picks: 1 of 3 ───────────────────────────────────────────────────────────
+/** Take `n` ids off the top of a deck, all different, skipping any `no` refuses (those stay in the deck). */
+function deal(deck: string[], n: number, no: (id: string, got: string[]) => boolean): string[] {
+  const got: string[] = [];
+  for (let i = 0; i < deck.length && got.length < n; ) {
+    if (got.includes(deck[i]) || no(deck[i], got)) i++;
+    else got.push(...deck.splice(i, 1));
   }
+  return got;
+}
+
+/** After his turn: 3 trick cards that do different jobs. */
+function offerCard(c: Content, s: GameState) {
+  const h = s.heroine;
+  const n = OFFER + (traits(c, s).offerBonus ?? 0);
+  let ids: string[] = [];
+  if (h.hand.length < HAND_LIMIT) {
+    const job = (id: string) => actionDef(c, id).tags[0];
+    ids = deal(s.cardDeck, n, (id, got) => got.some((x) => job(x) === job(id)) || (s.killer.finale && id === 'over-here'));
+    if (ids.length < n) ids.push(...deal(s.cardDeck, n - ids.length, (id) => ids.includes(id)));
+  }
+  s.pending = { kind: 'offer', of: 'card', ids, why: 'turn' };
+}
+
+/** An upgrade to pick: at least one that goes with what she already has, so a build comes together. */
+function offerPerk(c: Content, s: GameState, why: 'rescue' | 'act' | 'start') {
+  const h = s.heroine;
+  s.owed--;
+  const n = OFFER;
+  const fam = (id: string) => perkDef(c, id).family;
+  const mine = new Set([c.heroine.loves, ...h.perks.map(fam)]);
+  const ids = deal(s.perkDeck, 1, (id) => !mine.has(fam(id)));
+  ids.push(...deal(s.perkDeck, n - ids.length, (id, got) => [...ids, ...got].some((x) => fam(x) === fam(id))));
+  if (ids.length < n) ids.push(...deal(s.perkDeck, n - ids.length, (id) => ids.includes(id)));
+  if (ids.length) s.pending = { kind: 'offer', of: 'perk', ids: shuffle(s, ids), why };
 }
 
 function checkCond(c: Content, s: GameState, cond: Condition): boolean {
@@ -1326,7 +1397,7 @@ function checkCond(c: Content, s: GameState, cond: Condition): boolean {
 
 /** One movement point: a step, or 1 off the barricade in his way. */
 function killerStep(c: Content, s: GameState, to: NodeId) {
-  if (to === s.killer.loc) return true;
+  if (s.killer.down || to === s.killer.loc) return true;
   if (haven(c, s, to)) {
     const line = `${c.killer.name} circles the edge of the firelight at ${nodeName(c, to)}, and can’t come in.`;
     if (s.log[s.log.length - 1]?.text !== line) log(s, line, 'info');
@@ -1335,12 +1406,27 @@ function killerStep(c: Content, s: GameState, to: NodeId) {
   if ((s.barricades[to] ?? 0) > 0) {
     s.barricades[to]--;
     log(s, `${c.killer.name} batters the barricade at ${nodeName(c, to)}.`, 'killer');
+    const bite = traits(c, s).rigged ?? 0;
+    if (bite) {
+      log(s, 'It was rigged.', 'good');
+      hurtKiller(c, s, bite);
+    }
     return false;
   }
   s.killer.loc = to;
   updateSeen(c, s);
   s.fx.push({ t: 'kstep', at: to, seen: killerSeen(c, s) });
+  if (tripSnare(c, s, to, c.killer.name)) return false;
   return true;
+}
+
+/** Walk him along a path, one point at a time; a tripwire stops him where he stands. */
+function killerWalk(c: Content, s: GameState, target: NodeId, steps: number) {
+  for (let i = 0; i < steps && s.killer.loc !== target && !s.killer.down && !s.down?.killer; i++) {
+    const wires = s.snares.length;
+    killerStep(c, s, stepToward(c, s, s.killer.loc, target));
+    if (s.snares.length < wires) break;
+  }
 }
 
 /** Enemy distances to `to`, routed around any haven (a lit campfire). */
@@ -1398,6 +1484,7 @@ function selectTarget(c: Content, s: GameState, who: 'npc' | 'heroine' | 'any', 
 
 /** Where he is heading next (for the UI). */
 export function predictTarget(c: Content, s: GameState): NodeId {
+  if (s.killer.down) return '';
   if (s.killer.posed) return s.killer.posed;
   if (s.killer.lured) return s.killer.lured;
   const beh = (s.killer.finale ? c.killer.finale.behavior : c.killer.behavior).effects;
@@ -1458,7 +1545,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         log(s, 'Nobody will come into a room with {him} in it.', 'bad');
         break;
       }
-      const n0 = e.n + (c.heroine.traits.rallyBonus ?? 0);
+      const n0 = e.n + (traits(c, s).rallyBonus ?? 0);
       let left = n0;
       const from = walkNeighbors(c, s, h.loc).sort((a, b) => npcAt(s, b) - npcAt(s, a));
       for (const n of from) {
@@ -1485,22 +1572,44 @@ function exec(c: Content, s: GameState, e: Effect) {
       panicAt(c, s, e.at === 'killer' ? k.loc : h.loc);
       break;
     // ── heroine
-    case 'move': {
-      const bonus = h.movesThisTurn === 0 ? (c.heroine.traits.moveBonus ?? 0) + (song(c, s) === 0 ? 1 : 0) : 0;
-      h.movesThisTurn++;
-      const n = e.n + bonus;
-      if (n > 0) s.pending = { kind: 'move', left: n };
+    case 'steps':
+      h.freeSteps += e.n;
+      log(s, `${e.n} free step${e.n > 1 ? 's' : ''}: go.`, 'good');
       break;
-    }
     case 'search': {
       const pile = s.piles[h.loc];
-      if (!pile || !pile.cards.length) {
+      if (!pile?.cards.length) {
         log(s, 'Nothing left to find here.');
         break;
       }
-      const drawn = pile.cards.splice(0, Math.min(e.draw, pile.cards.length));
-      pile.up = false;
-      s.pending = { kind: 'search', node: h.loc, drawn, keep: Math.min(e.keep, drawn.length) };
+      const drawn = pile.cards.splice(0, Math.min(searchLook(c, s, e.draw), pile.cards.length));
+      const keep = Math.min(e.keep + (traits(c, s).keepBonus ?? 0), drawn.length);
+      s.pending = { kind: 'search', node: h.loc, drawn, keep };
+      break;
+    }
+    case 'perk':
+      s.owed++;
+      break;
+    case 'snare': {
+      const n = e.n + (traits(c, s).snareBonus ?? 0);
+      s.snares = [...s.snares.filter((x) => x.at !== h.loc), { at: h.loc, n }];
+      log(s, `A tripwire goes up at ${nodeName(c, h.loc)} (${n} damage).`, 'good');
+      break;
+    }
+    case 'evacuate': {
+      const d = (n: NodeId) => Math.min(99, ...openExits(c, s).map((x) => walkDistances(c, s, n, false)[x] ?? 99));
+      const next = (n: NodeId) =>
+        walkNeighbors(c, s, n, false)
+          .filter((x) => x !== k.loc && d(x) < d(n))
+          .sort((a, b) => d(a) - d(b) || a.localeCompare(b))[0];
+      // Everyone moves at once: work out where first, then move them.
+      const crowd = Object.entries(s.victims).filter(([id, n]) => n > 0 && !exitOpen(c, s, id)).map(([id, n]) => ({ from: id, to: next(id), n }));
+      const named = s.specials.map((x) => ({ x, to: next(x.at) }));
+      for (const g of crowd) if (g.to) s.victims[g.from] -= g.n;
+      for (const g of crowd) if (g.to) s.victims[g.to] = (s.victims[g.to] ?? 0) + g.n;
+      for (const g of named) if (g.to) g.x.at = g.to;
+      log(s, '"Everybody out! Go!" Everyone runs for the exits.', 'good');
+      for (const ex of openExits(c, s)) rescueAt(c, s, ex);
       break;
     }
     case 'horror':
@@ -1517,8 +1626,9 @@ function exec(c: Content, s: GameState, e: Effect) {
       hurtHeroine(c, s, e.n);
       break;
     case 'nerve':
-      h.nerve += e.n;
-      if (e.n) log(s, `${e.n > 0 ? '+' : ''}${e.n} nerve.`, e.n > 0 ? 'good' : 'bad');
+      if (s.phase === 'action') h.nerve = Math.max(0, h.nerve + e.n);
+      else h.nerveNext += e.n;
+      if (e.n) log(s, `${e.n > 0 ? '+' : ''}${e.n} nerve${s.phase === 'action' ? '' : ' next turn'}.`, e.n > 0 ? 'good' : 'bad');
       break;
     case 'hide':
       h.hidden = true;
@@ -1527,7 +1637,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       break;
     case 'barricade': {
       if (e.at === 'around') {
-        const str = e.strength + (c.heroine.traits.barricadeStrength ?? 0);
+        const str = e.strength + (traits(c, s).barricadeStrength ?? 0);
         const spots = neighbors(c, h.loc).filter((n) => !isExit(c, n) && n !== k.loc);
         for (const n of spots) s.barricades[n] = Math.max(s.barricades[n] ?? 0, str);
         log(s, spots.length ? `Barricades go up at ${spots.map((n) => nodeName(c, n)).join(', ')} (each holds ${str}).` : 'Nowhere next door to barricade.', 'good');
@@ -1539,7 +1649,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         break;
       }
       // Barricades don't stack: a new one only replaces a weaker one.
-      const str = e.strength + (c.heroine.traits.barricadeStrength ?? 0);
+      const str = e.strength + (traits(c, s).barricadeStrength ?? 0);
       s.barricades[at] = Math.max(s.barricades[at] ?? 0, str);
       log(s, `Barricade raised at ${nodeName(c, at)} (holds ${s.barricades[at]}).`, 'good');
       break;
@@ -1550,7 +1660,7 @@ function exec(c: Content, s: GameState, e: Effect) {
         const d = distances(c, h.loc);
         to = (openExits(c, s).length ? openExits(c, s) : exits(c)).sort((a, b) => (d[a] ?? 99) - (d[b] ?? 99))[0];
       }
-      moveHeroine(c, s, to);
+      moveHeroine(c, s, to, true);
       springTrap(c, s, to);
       if (s.phase === 'action') checkRescue(c, s);
       break;
@@ -1562,20 +1672,12 @@ function exec(c: Content, s: GameState, e: Effect) {
         else log(s, 'There is nothing more to hand her.');
       }
       break;
-    case 'resolve':
-      h.resolve += e.n;
-      log(s, `Resolve +${e.n}: her attacks roll +${h.resolve} dice for the rest of the night.`, 'good');
-      break;
     case 'mod':
       s.mods[e.key] = (s.mods[e.key] ?? 0) + e.n;
       break;
     case 'warm':
       if (s.env.cold > 0) log(s, 'Warmth floods back into her hands.', 'good');
       s.env.cold = 0;
-      break;
-    case 'endPhase':
-      log(s, 'The phase ends.', 'info');
-      endCurrentPhase(c, s);
       break;
     // ── Season 2 location rules
     case 'fuel': {
@@ -1626,6 +1728,7 @@ function exec(c: Content, s: GameState, e: Effect) {
     // ── Season 2 killer gimmicks
     case 'trap': {
       const max = gimmick(c, 'traps')?.max ?? 3;
+      if (k.down) break;
       if (e.at === 'killer') placeTrap(c, s, k.loc, max);
       else {
         const opts = neighbors(c, h.loc).filter((n) => !isExit(c, n) && n !== k.loc && !s.traps?.includes(n) && !haven(c, s, n)).sort();
@@ -1634,6 +1737,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       break;
     }
     case 'pose': {
+      if (k.down) break;
       const at = selectTarget(c, s, e.who);
       k.posed = at;
       log(s, `A mannequin now stands at ${nodeName(c, at)}, arranged just so. That is where {he} will strike next.`, 'killer');
@@ -1656,6 +1760,7 @@ function exec(c: Content, s: GameState, e: Effect) {
           k.loc = dest;
           updateSeen(c, s);
           s.fx.push({ t: 'kstep', at: dest, seen: killerSeen(c, s), jump: true });
+          if (tripSnare(c, s, dest, c.killer.name)) break;
           log(s, `${c.killer.name} is suddenly standing beside {his} mannequin at ${nodeName(c, dest)}.`, 'killer');
           if (dest === h.loc && !h.hidden) {
             s.fx.push({ t: 'killerAppears' });
@@ -1674,6 +1779,15 @@ function exec(c: Content, s: GameState, e: Effect) {
     // ── attacks
     case 'damage':
       heroineAttack(c, s, e.n);
+      break;
+    case 'graze':
+      // No hits is still a graze: 1 damage, with nothing added to it.
+      log(s, 'Barely a scratch: 1 damage.', 'info');
+      if (s.rolling?.at === 'minion') hitMinions(c, s, 1);
+      else hurtKiller(c, s, 1);
+      break;
+    case 'gangUp':
+      heroineAttack(c, s, Math.min(4, 1 + npcAt(s, h.loc)));
       break;
     case 'killerDamage':
       hurtKiller(c, s, e.n);
@@ -1708,26 +1822,28 @@ function exec(c: Content, s: GameState, e: Effect) {
       break;
     case 'killerHeal': {
       const before = k.health;
+      if (k.down) break;
       k.health = Math.min(k.maxHealth, k.health + e.n);
       if (k.health > before) log(s, `${c.killer.name} recovers ${k.health - before}.`, 'killer');
       break;
     }
     case 'killerStun':
+      if (k.down) break;
       k.stunned += e.n;
       s.fx.push({ t: 'stun' });
       log(s, `${c.killer.name} is stunned. {He} will lose {his} next move.`, 'good');
       break;
     case 'killerMove': {
+      if (k.down) break;
       knockOverPose(c, s);
-      for (let i = 0; i < e.steps; i++) {
-        const target = e.toward === 'heroine' ? h.loc : e.toward === 'lair' ? c.location.lair : e.toward;
-        killerStep(c, s, stepToward(c, s, k.loc, target));
-      }
+      killerWalk(c, s, e.toward === 'heroine' ? h.loc : e.toward === 'lair' ? c.location.lair : e.toward, e.steps);
+      if (k.down) break;
       log(s, killerSeen(c, s) ? `${c.killer.name} moves to ${nodeName(c, k.loc)}.` : `Something moves through the corn. She can’t see where.`, 'killer');
       if (k.loc === h.loc) s.fx.push({ t: 'killerAppears' });
       break;
     }
     case 'killerTeleport': {
+      if (k.down) break;
       knockOverPose(c, s);
       let to = e.to;
       if (to === 'lair') to = c.location.lair;
@@ -1737,6 +1853,8 @@ function exec(c: Content, s: GameState, e: Effect) {
       k.loc = to;
       updateSeen(c, s);
       s.fx.push({ t: 'kstep', at: to, seen: killerSeen(c, s), jump: true });
+      tripSnare(c, s, to, c.killer.name);
+      if (k.down) break;
       log(s, killerSeen(c, s) ? `${c.killer.name} vanishes… and is now at ${nodeName(c, to)}.` : `${c.killer.name} vanishes into the corn.`, 'killer');
       if (k.loc === h.loc) s.fx.push({ t: 'killerAppears' });
       break;
@@ -1754,7 +1872,8 @@ function exec(c: Content, s: GameState, e: Effect) {
       const steps = killerMoveValue(c, s) + (e.extra ?? 0);
       const start = k.loc;
       // Each movement point either takes a step or knocks 1 off a barricade.
-      for (let i = 0; i < steps && k.loc !== target; i++) killerStep(c, s, stepToward(c, s, k.loc, target));
+      killerWalk(c, s, target, steps);
+      if (k.down) break;
       if (k.loc !== start) log(s, killerSeen(c, s) ? `${c.killer.name} prowls to ${nodeName(c, k.loc)}.` : 'The corn rustles. {He} has moved, somewhere out of sight.', 'killer');
       const tg = gimmick(c, 'traps');
       if (tg && k.loc !== start) placeTrap(c, s, start, tg.max);
@@ -1769,6 +1888,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       pushFront(s, Array.from({ length: e.n ?? 1 }, () => ({ op: '_strike', who: e.who }) as Effect));
       break;
     case '_strike': {
+      if (e.by === undefined && k.down) break;
       const minion = e.by !== undefined ? s.minions.find((m) => m.uid === e.by) : undefined;
       if (e.by !== undefined && !minion) break; // destroyed before it could strike
       const actor = minion ? c.killer.minions!.name : c.killer.name;
@@ -1789,7 +1909,7 @@ function exec(c: Content, s: GameState, e: Effect) {
             }
           } else {
             hurtKiller(c, s, 1);
-            if (s.down?.killer) break;
+            if (s.down?.killer || k.down) break;
           }
         }
         const cg = gimmick(c, 'captives');
@@ -1803,15 +1923,11 @@ function exec(c: Content, s: GameState, e: Effect) {
           log(s, `${actor} shuffles right past her hiding place.`, 'good');
           break;
         }
-        const dmg = c.killer.minions!.attack;
-        s.attack = { damage: dmg, by: minion.uid };
-        log(s, `${actor} attacks her (${dmg} damage).`, 'killer');
-        if (canReact(c, s)) s.pending = { kind: 'reaction' };
-        else takeAttack(c, s);
+        startAttack(c, s, c.killer.minions!.attack, minion.uid, actor);
         break;
       }
       if (h.hidden) {
-        const need = k.finale ? 4 : 5;
+        const need = findNeed(c, s);
         const r = rollD6(s);
         if (r < need) {
           log(s, `${c.killer.name} stands inches away… and passes her by. (Searched: ${r}, needed ${need}+.)`, 'good');
@@ -1821,12 +1937,8 @@ function exec(c: Content, s: GameState, e: Effect) {
         h.hidden = false;
         log(s, `${c.killer.name} tears the room apart… and finds her. (Searched: ${r}.)`, 'killer');
       }
-      const dmg = killerAttack(c, s);
       s.fx.push({ t: 'kstrike' });
-      s.attack = { damage: dmg };
-      log(s, `${c.killer.name} attacks her (${dmg} damage).`, 'killer');
-      if (canReact(c, s)) s.pending = { kind: 'reaction' };
-      else takeAttack(c, s);
+      startAttack(c, s, killerAttack(c, s), undefined, c.killer.name);
       break;
     }
     case '_reactDone':
@@ -1854,6 +1966,10 @@ function exec(c: Content, s: GameState, e: Effect) {
       break;
     // ── sequencing
     case '_behavior': {
+      if (k.down) {
+        log(s, 'It is quiet. For now.', 'good');
+        break;
+      }
       if (k.stunned > 0) {
         k.stunned--;
         log(s, `${c.killer.name} staggers, dazed. {He} loses {his} move.`, 'good');
@@ -1870,6 +1986,7 @@ function exec(c: Content, s: GameState, e: Effect) {
       const id = s.terrorDeck.shift();
       if (!id) break;
       const t = terrorDef(c, id);
+      if (k.down && t.tone === 'killer') break; // {his} cards mean nothing while {he}'s down
       s.lastTerror = id;
       s.terrorDiscard.push(id);
       log(s, `TERROR: ${t.name}. ${t.text}`, 'killer');
@@ -1889,22 +2006,23 @@ function exec(c: Content, s: GameState, e: Effect) {
         pushFront(s, [{ op: '_phase', to: 'upkeep' }]);
       } else {
         s.phase = 'upkeep';
-        s.rearrange = true;
-        const ups: Effect[] = [{ op: '_finaleCheck' }, { op: '_rule', when: 'upkeep' }];
-        if (s.victimPool > 0) ups.push({ op: 'spawn', at: 'awayFromKiller', n: UPKEEP_ARRIVALS });
+        const ups: Effect[] = [{ op: '_rule', when: 'upkeep' }];
+        if (s.victimPool > 0 && !k.finale) ups.push({ op: 'spawn', at: 'awayFromKiller', n: UPKEEP_ARRIVALS });
         for (const id of s.events) ups.push(...(eventDef(c, id).upkeep ?? []));
-        if (k.power === 'active') ups.push(...(c.killer.power.upkeep ?? []));
+        if (k.power === 'active' && !k.down) ups.push(...(c.killer.power.upkeep ?? []));
         if (k.finale) ups.push(...(c.killer.finale.upkeep ?? []));
+        ups.push({ op: '_actCheck' }, { op: '_offer' });
         pushFront(s, ups);
       }
       break;
-    case '_finaleCheck':
-      if (!k.finale && s.terrorDeck.length === 0) {
-        k.finale = true;
-        log(s, `FINALE: ${c.killer.finale.name}. ${c.killer.finale.text}`, 'killer');
-        s.fx.push({ t: 'finale' });
-        pushFront(s, [...c.killer.finale.effects, ...(k.power === 'hidden' ? [{ op: 'revealPower' } as Effect] : [])]);
-      }
+    case '_actCheck':
+      s.actTurn++;
+      if (s.act < 3 && !s.terrorDeck.length) nextAct(c, s);
+      else if (k.down && s.round > (k.downTurn ?? 0)) getUp(c, s);
+      break;
+    case '_offer':
+      // A new act pays an upgrade instead (drain offers it).
+      if (s.actTurn > 0) offerCard(c, s);
       break;
     case '_rule':
       ruleUpkeep(c, s);
@@ -1914,11 +2032,81 @@ function exec(c: Content, s: GameState, e: Effect) {
   }
 }
 
+/** The next act: he gets back up, worse than before, and she gets her breath back and an upgrade. */
+function nextAct(c: Content, s: GameState) {
+  const h = s.heroine;
+  const k = s.killer;
+  s.act = (s.act + 1) as Act;
+  s.actTurn = 0;
+  s.owed++;
+  s.lockedExit = undefined;
+  // A new act, a new bar.
+  if (k.down) getUp(c, s);
+  else k.maxHealth = barSize(c, s.difficulty, s.act, k.knocks);
+  k.health = k.maxHealth;
+  k.knockedThisAct = false;
+  const floor = ACT_BLOODLUST[s.act - 1];
+  if (k.bloodlust < floor) k.bloodlust = floor;
+  const heal = Math.min(h.maxHealth - h.health, DIFFICULTY[s.difficulty].actHeal);
+  h.health += heal;
+  addHorror(c, s, -2);
+  log(s, `── ACT ${s.act === 2 ? 'TWO' : 'THREE'} ── She gets her breath back${heal ? ` (+${heal} health, horror −2)` : ' (horror −2)'}.`, 'good');
+  s.fx.push({ t: 'act', act: s.act });
+  const effs: Effect[] = [];
+  if (s.act === 2) {
+    s.terrorDeck = s.terrorNext;
+    s.terrorNext = [];
+    effs.push({ op: 'event' });
+  } else {
+    k.finale = true;
+    s.terrorDeck = [];
+    log(s, `FINALE: ${c.killer.finale.name}. ${c.killer.finale.text}`, 'killer');
+    effs.push(...c.killer.finale.effects);
+  }
+  if (k.power === 'hidden') effs.push({ op: 'revealPower' });
+  if (twistDef(c, s)?.special === 'company') effs.push({ op: 'spawnMinion', at: 'lair', n: 1 });
+  pushFront(s, effs);
+}
+
 /** A lure or a teleport knocks the Window Dresser's mannequin over. */
 function knockOverPose(c: Content, s: GameState) {
   if (!s.killer.posed) return;
   log(s, `The mannequin at ${nodeName(c, s.killer.posed)} topples over. {His} scene is ruined.`, 'good');
   s.killer.posed = undefined;
+}
+
+/** What he needs on a d6 to find her where she hides. */
+export function findNeed(c: Content, s: GameState): number {
+  const easier = s.killer.finale ? 4 : 5;
+  return easier + (traits(c, s).hideDice ?? 0) + mod(c, s, 'hideDice') + (s.env.dark ? 1 : 0) + (song(c, s) === 1 ? 1 : 0) + (c.location.rule.kind === 'corn' && hasTag(c, s.heroine.loc, 'corn') ? 1 : 0);
+}
+
+/** What leftover nerve and upgrades take off the next blow. */
+export function guardNow(c: Content, s: GameState): { nerve: number; always: number } {
+  const t = traits(c, s);
+  return { nerve: Math.max(0, Math.min(MAX_GUARD, s.heroine.nerve)), always: (t.guard ?? 0) + (s.heroine.attacked ? t.attackGuard ?? 0 : 0) + (npcAt(s, s.heroine.loc) > 0 ? t.crowdGuard ?? 0 : 0) };
+}
+
+/** Someone swings at her: upgrades and leftover nerve soften it, then she may react, then it lands. */
+function startAttack(c: Content, s: GameState, dmg: number, by: number | undefined, actor: string) {
+  const h = s.heroine;
+  const g = guardNow(c, s);
+  const always = Math.min(dmg, g.always);
+  const nerve = Math.min(dmg - always, g.nerve);
+  h.nerve -= nerve;
+  const left = dmg - always - nerve;
+  log(s, `${actor} attacks her (${dmg} damage).`, 'killer');
+  if (always + nerve > 0) {
+    log(s, left ? `She rolls with it: −${always + nerve}.` : 'She twists out of the way.', 'good');
+    s.fx.push({ t: 'guard', n: always + nerve });
+  }
+  if (left <= 0) {
+    s.fx.push({ t: 'nearMiss', text: 'Missed' });
+    return;
+  }
+  s.attack = { damage: left, by };
+  if (canReact(c, s)) s.pending = { kind: 'reaction' };
+  else takeAttack(c, s);
 }
 
 /** Upkeep: the killer's signature mechanic. */
@@ -1997,13 +2185,13 @@ function ruleUpkeep(c: Content, s: GameState) {
       const dark = next >= 3 && (next % 4 === 3 || next % 4 === 0);
       if (dark !== env.dark) {
         env.dark = dark;
-        log(s, dark ? 'BLACKOUT: the power fails. Search −1 die, hide +1 die, and {he} moves +1.' : 'The lights stutter back on.', dark ? 'killer' : 'good');
+        log(s, dark ? 'BLACKOUT: the power fails. Searching shows less, hiding is safer, and {he} moves +1.' : 'The lights stutter back on.', dark ? 'killer' : 'good');
         s.fx.push({ t: 'env', text: dark ? 'Blackout' : 'Power Restored' });
       }
       break;
     }
     case 'cold':
-      if (c.heroine.traits.coldImmune) break;
+      if (traits(c, s).coldImmune) break;
       if (hasTag(c, h.loc, 'warm')) {
         if (env.cold > 0) log(s, 'She thaws out by the fire.', 'good');
         env.cold = 0;
@@ -2017,8 +2205,8 @@ function ruleUpkeep(c: Content, s: GameState) {
         }
       }
       if (env.cold >= 2) {
-        h.nerve -= 1;
-        log(s, 'Numb fingers, slow thoughts. −1 nerve from the cold.', 'bad');
+        h.nerveNext -= 1;
+        log(s, 'Numb fingers, slow thoughts. −1 nerve next turn from the cold.', 'bad');
       }
       break;
     case 'calls':
@@ -2049,7 +2237,7 @@ function ruleUpkeep(c: Content, s: GameState) {
       const due = next % (r.period ?? 3) === 0;
       env.bus = due;
       if (due) {
-        log(s, '🚌 Headlights on the highway: the night bus pulls in to the shelter. It leaves when you end your next Action phase, with everyone waiting there.', 'good');
+        log(s, '🚌 Headlights on the highway: the night bus pulls in to the shelter. It leaves when you end your next turn, with everyone waiting there.', 'good');
         s.fx.push({ t: 'env', text: 'Bus is here' });
       }
       break;
@@ -2065,29 +2253,50 @@ function ruleUpkeep(c: Content, s: GameState) {
   }
 }
 
-/** End of her Action phase: an unanswered phone lures him. Then Planning. */
-function endActionPhase(c: Content, s: GameState) {
+/** She ends her turn: the location settles up, then it is his turn, all the way to her next pick. */
+function endTurn(c: Content, s: GameState) {
   const env = s.env;
+  const h = s.heroine;
+  const k = s.killer;
+  const t = traits(c, s);
   if (c.location.rule.kind === 'calls' && env.ringing) {
     const at = env.ringing;
     env.ringing = undefined;
     log(s, `Nobody answered at ${nodeName(c, at)}. Someone else picks up, and ${c.killer.name} is on the line.`, 'killer');
-    if (at !== s.killer.loc) placeVictims(c, s, at, 1);
-    s.queue.push({ op: 'killerMove', toward: at, steps: 2 });
-    drain(c, s);
+    if (at !== k.loc) placeVictims(c, s, at, 1);
+    if (!k.down) {
+      knockOverPose(c, s);
+      killerWalk(c, s, at, 2);
+    }
   }
-  if (c.location.rule.kind === 'bus' && env.bus && !s.outcome) {
+  if (c.location.rule.kind === 'bus' && env.bus) {
     // Everyone waiting at the shelter climbs aboard, with her or without her.
     for (const n of c.location.nodes.filter((x) => x.tags?.includes('bus'))) rescueAt(c, s, n.id, 'onto the night bus');
     env.bus = false;
     log(s, '🚌 The bus pulls out and its taillights shrink down the highway.', 'info');
   }
-  s.rearrange = false;
-  s.pending = undefined;
-  // Once nerve has gone below zero it can't climb back above zero this turn.
-  if (s.heroine.broke) s.heroine.nerve = Math.min(0, s.heroine.nerve);
-  s.heroine.broke = false;
-  s.phase = 'planning';
+  const near = !k.down && rangeTo(c, s) <= 1;
+  if (t.safeNerve && !near) h.nerveNext += t.safeNerve;
+  if (t.autoHide && !near && npcAt(s, h.loc) === 0 && !h.hidden) {
+    h.hidden = true;
+    log(s, 'She melts into the shadows.', 'good');
+  }
+  if (t.autoBarricade && !isExit(c, h.loc) && h.loc !== k.loc) s.barricades[h.loc] = Math.max(s.barricades[h.loc] ?? 0, t.autoBarricade + (t.barricadeStrength ?? 0));
+  h.freeSteps = 0;
+  s.phase = 'hunter';
+  log(s, `${c.killer.name}'s turn.`, 'killer');
+  const him: Effect[] = !c.killer.minions ? [{ op: '_behavior' }] : c.killer.minions.order === 'before' ? [{ op: '_minionsAll' }, { op: '_behavior' }] : [{ op: '_behavior' }, { op: '_minionsAll' }];
+  s.queue = [...him, { op: '_clearMods' }, { op: '_terror' }, { op: '_phase', to: 'panic' }];
+}
+
+function startNerve(c: Content, s: GameState) {
+  const h = s.heroine;
+  const t = traits(c, s);
+  h.nerve = Math.max(1, DIFFICULTY[s.difficulty].nerve + (t.nerveBonus ?? 0) + (h.horror >= 4 ? t.fearNerve ?? 0 : 0) + h.nerveNext);
+  h.nerveNext = 0;
+  h.freeSteps = (t.freeSteps ?? 0) + (song(c, s) === 0 ? 1 : 0);
+  h.hits = 1 + (t.extraHits ?? 0);
+  h.searched = false;
 }
 
 function startTurn(c: Content, s: GameState) {
@@ -2095,74 +2304,132 @@ function startTurn(c: Content, s: GameState) {
   s.round++;
   s.phase = 'action';
   s.slainThisTurn = 0;
-  s.rearrange = false;
   h.abilityUsed = false;
-  h.movesThisTurn = 0;
+  h.attacked = false;
   h.stepsThisTurn = 0;
   h.horrorTakenThisTurn = 0;
+  startNerve(c, s);
   log(s, `── Turn ${s.round} ──`, 'info');
-  checkRescue(c, s);
-  if (h.nerve < 0) endActionPhase(c, s);
+  const call = traits(c, s).callStart ?? 0;
+  if (call && h.loc !== s.killer.loc && walkNeighbors(c, s, h.loc).some((n) => npcAt(s, n) > 0)) pushFront(s, [{ op: 'rally', n: call }]);
 }
 
-// ── Legality (also used by the UI) ──────────────────────────────────────────
+// ── Legality (also used by the UI: only what is legal lights up) ────────────
 export interface Check {
   ok: boolean;
   why?: string;
   cost: number;
 }
 
-export function cardCost(c: Content, d: ActionCardDef): number {
-  if (d.tags.includes('barricade')) return Math.max(0, d.cost - (c.heroine.traits.barricadeDiscount ?? 0));
-  return d.cost;
+/** Is he in reach of an attack from here (in the same place, or a ranged weapon next door)? */
+export function canReach(c: Content, s: GameState): boolean {
+  if (s.killer.down) return false;
+  const d = rangeTo(c, s);
+  return d === 0 || !!bestWeapon(c, s, d);
 }
 
-/** Can a ranged weapon in hand reach him? */
-export function canReach(c: Content, s: GameState): boolean {
-  if (s.killer.loc === s.heroine.loc) return true;
-  const d = distances(c, s.heroine.loc)[s.killer.loc] ?? 99;
-  return !!bestWeapon(c, s, d);
+/** What a step costs her: a free step if she has one, 1 nerve otherwise; +1 through high water. */
+export function stepCost(c: Content, s: GameState, to: NodeId): number {
+  return (s.heroine.freeSteps > 0 ? 0 : 1) + (isFlooded(c, s, to) ? 1 : 0);
+}
+
+/** Would these effects do anything right now? Nothing pointless ever lights up. */
+export function does(c: Content, s: GameState, effs: Effect[]): boolean {
+  const h = s.heroine;
+  const k = s.killer;
+  return effs.some((e) => {
+    switch (e.op) {
+      case 'heal':
+        return h.health < h.maxHealth;
+      case 'horror':
+        return e.n < 0 && h.horror > 0;
+      case 'hide':
+        return !h.hidden;
+      case 'warm':
+        return s.env.cold > 0;
+      case 'rally':
+        return h.loc !== k.loc && walkNeighbors(c, s, h.loc).some((n) => npcAt(s, n) > 0);
+      case 'barricade':
+        return e.at !== 'here' || (!isExit(c, h.loc) && (s.barricades[h.loc] ?? 0) < e.strength + (traits(c, s).barricadeStrength ?? 0));
+      case 'snare':
+        return !s.snares.some((x) => x.at === h.loc);
+      case 'killerMove':
+        return !k.down && k.loc !== (e.toward === 'heroine' ? h.loc : e.toward === 'lair' ? c.location.lair : e.toward);
+      case 'killerStun':
+      case 'killerDamage':
+        return !k.down;
+      case 'damage':
+      case 'gangUp':
+      case 'graze':
+        return canReach(c, s) || minionsAt(s, h.loc).length > 0;
+      case 'teleportHeroine':
+        return e.to === 'exit' ? !exitOpen(c, s, h.loc) && openExits(c, s).length > 0 : e.to !== h.loc;
+      case 'search':
+        return (s.piles[h.loc]?.cards.length ?? 0) > 0;
+      case 'evacuate':
+        return npcNodes(s).length > 0;
+      case 'fuel':
+        return c.location.rule.kind === 'campfire' && !k.finale && (s.env.fuel ?? 0) < 3;
+      case 'bus':
+        return c.location.rule.kind === 'bus' && !s.env.bus;
+      case 'reveal':
+        return !killerSeen(c, s);
+      case 'bloodlust':
+      case 'wound':
+      case 'log':
+        return false;
+      case 'if':
+        return does(c, s, checkCond(c, s, e.cond) ? e.then : e.else ?? []);
+      default:
+        return true;
+    }
+  });
+}
+
+/** Everything a card could do, whatever the dice say. */
+export function cardEffects(d: ActionCardDef): Effect[] {
+  return d.roll ? [...(d.great ?? []), ...(d.good ?? [])] : d.always ?? [];
 }
 
 export function reqCheck(c: Content, s: GameState, d: ActionCardDef): { ok: boolean; why?: string } {
   const h = s.heroine;
+  const away = s.killer.down || s.killer.loc !== h.loc;
   switch (d.req) {
     case 'killerHere':
-      return s.killer.loc === h.loc ? { ok: true } : { ok: false, why: 'The killer must be here' };
+      return !away ? { ok: true } : { ok: false, why: '{He} has to be here' };
     case 'killerAway':
-      return s.killer.loc !== h.loc ? { ok: true } : { ok: false, why: 'Not with the killer in the room' };
+      return away ? { ok: true } : { ok: false, why: 'Not with {him} in the room' };
+    case 'killerNear':
+      return !s.killer.down && rangeTo(c, s) <= 1 ? { ok: true } : { ok: false, why: '{He} has to be here or next door' };
     case 'searchSpace':
-      if (!isSearch(c, h.loc)) return { ok: false, why: 'Only at a search location' };
+      if (!isSearch(c, h.loc)) return { ok: false, why: 'Nothing to search here' };
       if (!s.piles[h.loc]?.cards.length) return { ok: false, why: 'Nothing left to find here' };
-      return { ok: true };
+      return away ? { ok: true } : { ok: false, why: 'Not with {him} in the room' };
     case 'reach':
-      return canReach(c, s) || minionsAt(s, h.loc).length ? { ok: true } : { ok: false, why: '{He} must be here (or in range of a weapon in hand)' };
+      return canReach(c, s) || minionsAt(s, h.loc).length ? { ok: true } : { ok: false, why: s.killer.down ? '{He}’s down. Get ready.' : '{He}’s out of reach' };
     case 'survivorsNear':
-      if (h.loc === s.killer.loc) return { ok: false, why: 'Nobody will come into a room with {him} in it' };
-      return walkNeighbors(c, s, h.loc).some((n) => npcAt(s, n) > 0) ? { ok: true } : { ok: false, why: 'No survivors next door to call' };
+      if (!away) return { ok: false, why: 'Nobody will come into a room with {him} in it' };
+      return walkNeighbors(c, s, h.loc).some((n) => npcAt(s, n) > 0) ? { ok: true } : { ok: false, why: 'Nobody next door to call' };
+    case 'survivorsHere':
+      return npcAt(s, h.loc) > 0 ? { ok: true } : { ok: false, why: 'Nobody is with you' };
     default:
       return { ok: true };
   }
 }
 
 export function canReact(c: Content, s: GameState): boolean {
-  if (!s.attack || s.attack.damage <= 0) return false;
-  return s.heroine.hand.some((x) => {
-    const d = actionDef(c, x.id);
-    return d.kind === 'reaction' && s.heroine.nerve >= cardCost(c, d);
-  });
+  return !!s.attack && s.attack.damage > 0 && s.heroine.hand.some((x) => actionDef(c, x.id).kind === 'reaction');
 }
 
 function itemUsable(c: Content, s: GameState, it: HeldItem): { ok: boolean; why?: string } {
   const d = itemDef(c, it.id);
   const h = s.heroine;
-  if (!d.use) return { ok: false, why: d.kind === 'weapon' ? 'Adds damage to your attack cards' : 'Passive' };
-  if (d.hands > 0 && !h.items.some((x) => x.uid === it.uid)) return { ok: false, why: 'Needs to be in hand' };
-  const dist = distances(c, h.loc)[s.killer.loc] ?? 99;
-  if (d.use.when === 'killerHere' && dist !== 0) return { ok: false, why: 'The killer must be here' };
-  if (d.use.when === 'killerNear' && dist > 1) return { ok: false, why: 'The killer must be within 1' };
+  if (!d.use) return { ok: false, why: d.kind === 'weapon' ? 'Used on its own when you attack' : 'Always working' };
+  const dist = s.killer.down ? 99 : rangeTo(c, s);
+  if (d.use.when === 'killerHere' && dist !== 0) return { ok: false, why: '{He} has to be here' };
+  if (d.use.when === 'killerNear' && dist > 1) return { ok: false, why: '{He} has to be here or next door' };
   if (d.use.when === 'atNode' && h.loc !== d.use.node) return { ok: false, why: `Only at ${nodeName(c, d.use.node!)}` };
-  return { ok: true };
+  return does(c, s, d.use.effects) ? { ok: true } : { ok: false, why: 'It wouldn’t do anything right now' };
 }
 
 export function check(c: Content, s: GameState, a: Action): Check {
@@ -2171,41 +2438,44 @@ export function check(c: Content, s: GameState, a: Action): Check {
   const yes = (cost = 0): Check => ({ ok: true, cost });
   if (s.outcome) return no('The night is over');
   const p = s.pending;
+  /** One of her actions: her turn, nothing waiting on her, and the nerve to pay for it. */
+  const act = (cost: number): Check | undefined => (!canAct(s) ? no(p ? 'Finish this first' : 'Not your turn', cost) : h.nerve < cost ? no(`Needs ${cost} nerve`, cost) : undefined);
   switch (a.type) {
+    case 'step': {
+      const cost = stepCost(c, s, a.to);
+      if (!neighbors(c, h.loc).includes(a.to)) return no('Too far: walk one place at a time', cost);
+      if (!walkNeighbors(c, s, h.loc).includes(a.to)) return no(`The ${GATE_NAMES[s.env.gate ?? 0]} shutter is down`, cost);
+      return act(cost) ?? yes(cost);
+    }
+    case 'hit': {
+      const cost = 1;
+      const him = canReach(c, s);
+      const mins = minionsAt(s, h.loc).length > 0;
+      if (a.at === 'killer' && !him) return no('{He}’s out of reach', cost);
+      if (a.at === 'minion' && !mins) return no('Nobody here to hit', cost);
+      const r = reqCheck(c, s, BASIC_HIT);
+      if (r.ok && h.hits <= 0) return no('Once a turn', cost);
+      return r.ok ? act(cost) ?? yes(cost) : no(r.why!, cost);
+    }
+    case 'search': {
+      const r = reqCheck(c, s, { ...BASIC_HIT, req: 'searchSpace' });
+      if (r.ok && h.searched) return no('Once a turn', 1);
+      return r.ok ? act(1) ?? yes(1) : no(r.why!, 1);
+    }
     case 'playCard': {
-      if (!canAct(s)) return no(p ? 'Finish the current card first' : 'Not now');
-      if (h.nerve < 0) return no('Out of nerve');
       const card = h.hand.find((x) => x.uid === a.uid);
       if (!card) return no('Not in hand');
       const d = actionDef(c, card.id);
-      const cost = cardCost(c, d);
-      if (d.kind === 'reaction') return no('Reactions are played when {he} attacks you', cost);
+      if (d.kind === 'reaction') return no('Play it when {he} attacks you', d.cost);
       const r = reqCheck(c, s, d);
-      if (!r.ok) return no(r.why!, cost);
-      return yes(cost);
+      if (!r.ok) return no(r.why!, d.cost);
+      if (!does(c, s, cardEffects(d))) return no('It wouldn’t do anything right now', d.cost);
+      return act(d.cost) ?? yes(d.cost);
     }
-    case 'discardForNerve':
-      if (!canAct(s)) return no('Not now');
-      if (h.nerve < 0) return no('Out of nerve');
-      return h.hand.some((x) => x.uid === a.uid) ? yes() : no('Not in hand');
-    case 'step': {
-      if (p?.kind !== 'move' || s.phase !== 'action') return no('Play a move card first');
-      if (!neighbors(c, h.loc).includes(a.to)) return no('Not adjacent');
-      if (!walkNeighbors(c, s, h.loc).includes(a.to)) return no(`The ${GATE_NAMES[s.env.gate ?? 0]} shutter is down`);
-      return yes(isFlooded(c, s, a.to) ? 1 : 0);
-    }
-    case 'stopMove':
-      return p?.kind === 'move' ? yes() : no('Not moving');
-    case 'setBring':
-      return a.n >= 0 && a.n <= escortCap(c) ? yes() : no('Too many');
-    case 'convert': {
-      if (p?.kind !== 'roll' || !s.rolling) return no('No roll to adjust');
+    case 'push': {
+      if (p?.kind !== 'roll' || !s.rolling) return no('No roll to push');
       const v = s.rolling.dice[a.die];
-      if (v === undefined || v < 3 || v > 4 || s.rolling.converted.includes(a.die)) return no('Only a 3 or 4 can be bought up');
-      if (s.rolling.converted.length >= MAX_BUYUPS) return no('Only one die per roll can be bought up');
-      const [x, y] = a.discard;
-      if (x === y || !h.hand.some((q) => q.uid === x) || !h.hand.some((q) => q.uid === y)) return no(`Choose ${CONVERT_COST} cards from your hand`);
-      return yes();
+      return (v === 3 || v === 4) && canPush(c, s) ? yes() : no('Only an almost (3 or 4) can be pushed');
     }
     case 'resolveRoll':
       return p?.kind === 'roll' ? yes() : no('No roll');
@@ -2217,87 +2487,77 @@ export function check(c: Content, s: GameState, a: Action): Check {
     case 'react': {
       if (p?.kind !== 'reaction') return no('Only when {he} attacks you');
       const card = h.hand.find((x) => x.uid === a.uid);
-      if (!card) return no('Not in hand');
-      const d = actionDef(c, card.id);
-      if (d.kind !== 'reaction') return no('Not a reaction');
-      const cost = cardCost(c, d);
-      return h.nerve >= cost ? yes(cost) : no(`Needs ${cost} nerve`, cost);
+      return card && actionDef(c, card.id).kind === 'reaction' ? yes() : no('That won’t stop {him}');
     }
     case 'takeHit':
       return p?.kind === 'reaction' ? yes() : no('Nothing to take');
-    case 'aim': {
-      if (p?.kind !== 'aim') return no('Nothing to aim');
-      if (a.at === 'killer') return p.killer ? yes() : no('{He} is out of reach');
-      if (!a.split) return yes();
-      const here = new Set(minionsAt(s, h.loc).map((m) => m.uid));
-      const vals = Object.entries(a.split);
-      if (vals.some(([uid, n]) => !here.has(+uid) || !Number.isInteger(n) || n < 0)) return no('Assign damage to minions here');
-      return vals.reduce((t, [, n]) => t + n, 0) <= minionDamage(c, s, p.base) ? yes() : no('More damage than the attack deals');
-    }
-    case 'toggleFollow':
-      return s.specials.some((x) => x.id === a.id && x.at === h.loc) ? yes() : no('Not here');
     case 'useItem': {
-      if (!canAct(s)) return no('Not now');
-      const it = activeItems(c, s).find((i) => i.uid === a.uid);
-      if (!it) return no('Not usable from there');
+      const it = h.items.find((i) => i.uid === a.uid);
+      if (!it) return no('You don’t have it');
       const u = itemUsable(c, s, it);
-      return u.ok ? yes() : no(u.why!);
+      return u.ok ? act(0) ?? yes() : no(u.why!);
     }
     case 'useAbility': {
-      if (!canAct(s)) return no('Not now');
-      if (!abilityUnlocked(c, s)) return no(`Fill all ${c.heroine.rescue.slots.length} rescue slots to unlock`);
-      if (h.abilityUsed) return no('Once per turn');
-      if (c.heroine.ability.when === 'killerHere' && s.killer.loc !== h.loc) return no('The killer must be here');
-      return yes();
+      if (!abilityUnlocked(c, s)) return no(`Rescue ${ABILITY_AT} survivors to unlock it`);
+      if (h.abilityUsed) return no('Once a turn');
+      if (c.heroine.ability.when === 'killerHere' && (s.killer.down || s.killer.loc !== h.loc)) return no('{He} has to be here');
+      return does(c, s, c.heroine.ability.effects) ? act(0) ?? yes() : no('It wouldn’t do anything right now');
     }
-    case 'ready': {
-      if (!(s.rearrange || s.phase === 'upkeep') || p) return no('Only when you gain an item, or during Upkeep');
-      const it = h.pack.find((i) => i.uid === a.uid);
-      if (!it) return no('Not in the backpack');
-      const need = itemDef(c, it.id).hands;
-      if (need === 0) return no('Works from the backpack');
-      const keep = h.items.filter((i) => !(a.swapOut ?? []).includes(i.uid));
-      if (handsUsed(c, keep) + need > handSlots(c)) return no('Hands full: choose what to put away');
-      return yes();
-    }
-    case 'stow':
-      if (!(s.rearrange || s.phase === 'upkeep') || p) return no('Only when you gain an item, or during Upkeep');
-      return h.items.some((i) => i.uid === a.uid) ? yes() : no('Not in hand');
-    case 'dropItem':
-      return h.items.some((i) => i.uid === a.uid) || h.pack.some((i) => i.uid === a.uid) ? yes() : no('No such item');
     case 'answer': {
-      if (!canAct(s)) return no('Not now');
-      if (s.env.ringing !== h.loc) return no('No phone ringing here', 1);
-      return yes(c.heroine.traits.freeAnswer ? 0 : 1);
+      const cost = traits(c, s).freeAnswer ? 0 : 1;
+      return s.env.ringing === h.loc ? act(cost) ?? yes(cost) : no('No phone ringing here', cost);
     }
     case 'ruleAct': {
       const ra = ruleAction(c);
       if (!ra) return no('Nothing to do here');
-      if (!canAct(s)) return no('Not now', ra.cost);
       if (!hasTag(c, h.loc, ra.tag)) return no(`Only at ${c.location.nodes.filter((n) => n.tags?.includes(ra.tag)).map((n) => n.name).join(' or ')}`, ra.cost);
-      if (s.env.ruleTurn === s.round) return no('Once per turn', ra.cost);
+      if (s.env.ruleTurn === s.round) return no('Once a turn', ra.cost);
       if (c.location.rule.kind === 'campfire' && s.killer.finale) return no('The rain put the fire out for good', ra.cost);
       if (c.location.rule.kind === 'campfire' && s.killer.loc === h.loc) return no('Not with {him} here', ra.cost);
-      if (h.nerve < ra.cost) return no(`Needs ${ra.cost} nerve`, ra.cost);
-      return yes(ra.cost);
+      return does(c, s, ra.effects) ? act(ra.cost) ?? yes(ra.cost) : no('It wouldn’t do anything right now', ra.cost);
     }
-    case 'endAction':
-      return canAct(s) ? yes() : no(p ? 'Finish the current card first' : 'Not now');
-    case 'buy': {
-      if (s.phase !== 'planning') return no('Buy cards in the Planning phase');
-      const d = c.actions.find((x) => x.id === a.id);
-      if (!d) return no('Unknown card');
-      if ((s.tableau[a.id] ?? 0) <= 0) return no(s.discard.includes(a.id) ? 'Used this turn: back after Planning' : 'None left');
-      if (h.hand.length >= HAND_LIMIT) return no(`Hand full (${HAND_LIMIT})`);
-      const cost = cardCost(c, d);
-      if (cost > 0 && h.nerve - cost < 0) return no(`Needs ${cost} nerve`, cost);
-      return yes(cost);
-    }
-    case 'endPlanning':
-      return s.phase === 'planning' ? yes() : no('Not planning');
-    case 'endUpkeep':
-      return s.phase === 'upkeep' && !p && !s.queue.length ? yes() : no('Not now');
+    case 'pick':
+      if (p?.kind !== 'offer') return no('Nothing to pick');
+      if (a.i === -1) return p.of === 'card' ? yes() : no('Pick one');
+      return a.i >= 0 && a.i < p.ids.length ? yes() : no('Pick one');
+    case 'endTurn':
+      return act(0) ?? yes();
   }
+}
+
+/** Every legal move right now: exactly what the screen lights up. */
+export function legalActions(c: Content, s: GameState): Action[] {
+  const h = s.heroine;
+  const p = s.pending;
+  const out: Action[] = [];
+  const add = (a: Action) => check(c, s, a).ok && out.push(a);
+  if (p?.kind === 'roll') {
+    const i = s.rolling?.dice.findIndex((v) => v === 3 || v === 4) ?? -1;
+    if (i >= 0) add({ type: 'push', die: i });
+    add({ type: 'resolveRoll' });
+  } else if (p?.kind === 'search') {
+    if (p.keep >= p.drawn.length) add({ type: 'keep', picks: p.drawn.map((_, i) => i) });
+    else if (p.keep === 1) p.drawn.forEach((_, i) => add({ type: 'keep', picks: [i] }));
+    else p.drawn.forEach((_, i) => add({ type: 'keep', picks: p.drawn.map((_, j) => j).filter((j) => j !== i).slice(0, p.keep) }));
+  } else if (p?.kind === 'reaction') {
+    for (const x of h.hand) add({ type: 'react', uid: x.uid });
+    add({ type: 'takeHit' });
+  } else if (p?.kind === 'offer') {
+    p.ids.forEach((_, i) => add({ type: 'pick', i }));
+    if (!p.ids.length) add({ type: 'pick', i: -1 });
+  } else if (s.phase === 'action') {
+    for (const to of neighbors(c, h.loc)) add({ type: 'step', to });
+    if (canReach(c, s)) add({ type: 'hit', at: 'killer' });
+    if (minionsAt(s, h.loc).length) add({ type: 'hit', at: 'minion' });
+    add({ type: 'search' });
+    for (const x of h.hand) add({ type: 'playCard', uid: x.uid });
+    for (const x of h.items) add({ type: 'useItem', uid: x.uid });
+    add({ type: 'useAbility' });
+    add({ type: 'ruleAct' });
+    add({ type: 'answer' });
+    add({ type: 'endTurn' });
+  }
+  return out;
 }
 
 // ── Reducer ─────────────────────────────────────────────────────────────────
@@ -2308,101 +2568,87 @@ export function dispatch(c: Content, prev: GameState, a: Action): GameState {
   s.fx = [];
   s.down = undefined;
   const h = s.heroine;
-  const toDiscard = (uid: number) => {
+  /** A used card goes to the bottom of the deck: it can come back later in the night. */
+  const spend = (uid: number) => {
     const i = h.hand.findIndex((x) => x.uid === uid);
     const [card] = h.hand.splice(i, 1);
-    s.discard.push(card.id);
-    return card;
+    s.cardDeck.push(card.id);
+    return actionDef(c, card.id);
+  };
+  const isAttack = (d: ActionCardDef) => d.tags.includes('attack');
+  const attacking = () => {
+    h.hidden = false;
+    h.attacked = true;
+    h.freeSteps += traits(c, s).hitStep ?? 0;
   };
 
   switch (a.type) {
-    case 'playCard': {
-      const card = toDiscard(a.uid);
-      const d = actionDef(c, card.id);
-      s.rearrange = false;
-      h.nerve -= cardCost(c, d);
-      if (h.nerve < 0) h.broke = true;
-      log(s, `Played ${d.name}${cardCost(c, d) ? ` (${cardCost(c, d)} nerve)` : ''}.`);
-      if (d.tags.includes('attack') || d.tags.includes('search') || d.tags.includes('move')) h.hidden = false;
-      if (d.roll) startRoll(c, s, card.uid, d, false);
-      else pushFront(s, d.always ?? []);
-      break;
-    }
-    case 'discardForNerve': {
-      const card = toDiscard(a.uid);
-      h.nerve += 1;
-      log(s, `Discarded ${actionDef(c, card.id).name} for +1 nerve.`);
-      break;
-    }
     case 'step': {
-      const p = s.pending as { kind: 'move'; left: number };
-      if (isFlooded(c, s, a.to)) {
-        h.nerve -= 1;
-        if (h.nerve < 0) h.broke = true;
-        log(s, 'She wades through the flood (+1 nerve).', 'bad');
-      }
+      h.nerve -= chk.cost;
+      if (h.freeSteps > 0) h.freeSteps--;
       moveHeroine(c, s, a.to);
-      h.stepsThisTurn = (h.stepsThisTurn ?? 0) + 1;
-      p.left--;
-      if (p.left <= 0 || springTrap(c, s, a.to)) s.pending = undefined;
-      checkRescue(c, s);
+      h.stepsThisTurn++;
+      springTrap(c, s, a.to);
       break;
     }
-    case 'stopMove':
-      s.pending = undefined;
+    case 'hit': {
+      h.hits--;
+      h.nerve -= 1;
+      const at = a.at ?? (canReach(c, s) ? 'killer' : 'minion');
+      attacking();
+      startRoll(c, s, BASIC_HIT, false, at);
       break;
-    case 'setBring':
-      h.bring = a.n;
+    }
+    case 'search':
+      h.nerve -= 1;
+      h.searched = true;
+      pushFront(s, [{ op: 'search', draw: SEARCH_LOOK, keep: 1 }]);
       break;
-    case 'convert': {
-      for (const uid of a.discard) toDiscard(uid);
+    case 'playCard': {
+      const d = spend(a.uid);
+      h.nerve -= d.cost;
+      log(s, `Played ${d.name}.`);
+      const at = canReach(c, s) ? 'killer' : 'minion';
+      if (isAttack(d)) attacking();
+      if (d.roll) startRoll(c, s, d, false, at);
+      else {
+        s.rolling = { dice: [], converted: [], card: d.id, reaction: false, range: rangeTo(c, s), at };
+        pushFront(s, d.always ?? []);
+      }
+      break;
+    }
+    case 'push':
       s.rolling!.converted.push(a.die);
-      s.lastRoll = { ...summarize(s, actionDef(c, s.rolling!.card).name, s.rolling!.dice, s.rolling!.converted, !!s.lastRoll?.rerolled), parts: s.lastRoll?.parts };
-      if (!canConvert(s)) finishRoll(c, s);
+      s.pending = undefined;
+      if (!traits(c, s).freePush) addHorror(c, s, 1);
+      finishRoll(c, s);
       break;
-    }
     case 'resolveRoll':
       finishRoll(c, s);
       break;
     case 'keep': {
       const p = s.pending as { kind: 'search'; node: NodeId; drawn: string[]; keep: number };
       s.pending = undefined;
-      const kept = a.picks.map((i) => p.drawn[i]);
-      const rest = p.drawn.filter((_, i) => !a.picks.includes(i));
-      const pile = s.piles[p.node];
-      if (rest.length) {
-        pile.cards.unshift(...rest);
-        pile.up = true;
-      }
-      if (!kept.length) log(s, 'She leaves it all where it was.');
-      for (const id of kept) gainItem(c, s, id);
+      // What she leaves goes to the bottom: the next Search shows something new.
+      s.piles[p.node].cards.push(...p.drawn.filter((_, i) => !a.picks.includes(i)));
+      if (!a.picks.length) log(s, 'She leaves it all where it was.');
+      for (const i of a.picks) gainItem(c, s, p.drawn[i]);
+      if (traits(c, s).searchSnare) pushFront(s, [{ op: 'snare', n: 3 }]);
       break;
     }
     case 'react': {
-      const card = toDiscard(a.uid);
-      const d = actionDef(c, card.id);
-      h.nerve -= cardCost(c, d);
+      const d = spend(a.uid);
       s.pending = undefined;
       log(s, `Reaction: ${d.name}.`);
-      if (d.roll) startRoll(c, s, card.uid, d, true);
+      if (d.roll) startRoll(c, s, d, true, 'killer');
       else pushFront(s, [...(d.always ?? []), { op: '_reactDone' }]);
       break;
     }
     case 'takeHit':
       takeAttack(c, s);
       break;
-    case 'aim': {
-      const p = s.pending as { kind: 'aim'; base: number; range: number };
-      s.pending = undefined;
-      if (a.at === 'killer') hitKiller(c, s, p.base, p.range);
-      else hitMinions(c, s, p.base, a.split);
-      break;
-    }
-    case 'toggleFollow':
-      h.leave = (h.leave ?? []).includes(a.id) ? h.leave.filter((x) => x !== a.id) : [...(h.leave ?? []), a.id];
-      break;
     case 'useItem': {
-      const it = activeItems(c, s).find((i) => i.uid === a.uid)!;
+      const it = h.items.find((i) => i.uid === a.uid)!;
       const d = itemDef(c, it.id);
       log(s, `Used ${d.name}.`, 'good');
       spendUse(c, s, it);
@@ -2414,32 +2660,8 @@ export function dispatch(c: Content, prev: GameState, a: Action): GameState {
       log(s, `${c.heroine.ability.name}.`, 'good');
       pushFront(s, c.heroine.ability.effects);
       break;
-    case 'ready': {
-      const it = h.pack.find((x) => x.uid === a.uid)!;
-      h.pack = h.pack.filter((x) => x.uid !== a.uid);
-      for (const out of a.swapOut ?? []) {
-        const o = h.items.find((x) => x.uid === out);
-        if (!o) continue;
-        h.items = h.items.filter((x) => x.uid !== out);
-        h.pack.push(o);
-      }
-      h.items.push(it);
-      log(s, `Took ${itemDef(c, it.id).name} in hand.`);
-      break;
-    }
-    case 'stow': {
-      const it = h.items.find((x) => x.uid === a.uid)!;
-      h.items = h.items.filter((x) => x.uid !== a.uid);
-      h.pack.push(it);
-      log(s, `Put ${itemDef(c, it.id).name} in the backpack.`);
-      break;
-    }
-    case 'dropItem':
-      h.items = h.items.filter((x) => x.uid !== a.uid);
-      h.pack = h.pack.filter((x) => x.uid !== a.uid);
-      break;
     case 'answer':
-      h.nerve -= c.heroine.traits.freeAnswer ? 0 : 1;
+      h.nerve -= chk.cost;
       s.env.ringing = undefined;
       log(s, '☎ She answers. Breathing… then a calm voice says her name. She hangs up first.', 'good');
       pushFront(s, [{ op: 'horror', n: 1 }]);
@@ -2452,64 +2674,64 @@ export function dispatch(c: Content, prev: GameState, a: Action): GameState {
       pushFront(s, ra.effects);
       break;
     }
-    case 'endAction':
-      endActionPhase(c, s);
-      break;
-    case 'buy': {
-      const d = actionDef(c, a.id);
-      s.tableau[a.id]--;
-      h.nerve -= cardCost(c, d);
-      h.hand.push({ uid: s.uid++, id: a.id });
-      log(s, `Bought ${d.name}${cardCost(c, d) ? ` for ${cardCost(c, d)} nerve` : ''}.`);
+    case 'pick': {
+      const p = s.pending as { kind: 'offer'; of: 'card' | 'perk'; ids: string[] };
+      s.pending = undefined;
+      const id = p.ids[a.i];
+      if (p.of === 'card') {
+        s.cardDeck.push(...p.ids.filter((x) => x !== id));
+        if (id) {
+          h.hand.push({ uid: s.uid++, id });
+          log(s, `Picked ${actionDef(c, id).name}.`);
+        } else {
+          h.nerveNext += 1;
+          log(s, '+1 nerve next turn.', 'good');
+        }
+      } else {
+        s.perkDeck.push(...p.ids.filter((x) => x !== id));
+        const d = perkDef(c, id);
+        h.perks.push(id);
+        log(s, `Upgrade: ${d.name}. ${d.text}`, 'good');
+        if (d.traits.toughness) {
+          h.maxHealth += d.traits.toughness;
+          h.health += d.traits.toughness;
+        }
+        if (s.phase === 'action') {
+          // It works from now on, this turn included.
+          h.nerve += d.traits.nerveBonus ?? 0;
+          h.freeSteps += d.traits.freeSteps ?? 0;
+          h.hits += d.traits.extraHits ?? 0;
+        }
+        if (d.onGain) pushFront(s, d.onGain);
+      }
       break;
     }
-    case 'endPlanning': {
-      h.nerve = DIFFICULTY[s.difficulty].nerve;
-      for (const id of s.discard) s.tableau[id] = (s.tableau[id] ?? 0) + 1;
-      s.discard = [];
-      s.phase = 'hunter';
-      log(s, `${c.killer.name}'s turn.`, 'killer');
-      const enemies: Effect[] = !c.killer.minions ? [{ op: '_behavior' }] : c.killer.minions.order === 'before' ? [{ op: '_minionsAll' }, { op: '_behavior' }] : [{ op: '_behavior' }, { op: '_minionsAll' }];
-      s.queue = [...enemies, { op: '_clearMods' }, { op: '_terror' }, { op: '_phase', to: 'panic' }];
-      break;
-    }
-    case 'endUpkeep':
-      startTurn(c, s);
+    case 'endTurn':
+      endTurn(c, s);
       break;
   }
   drain(c, s);
+  if (a.type === 'pick' && s.phase === 'upkeep' && !s.pending && !s.outcome) {
+    startTurn(c, s);
+    drain(c, s);
+  }
   settle(c, s);
   updateSeen(c, s);
   return s;
 }
 
-/** Fill in fields added since a save was written (v1.0 → v1.0.2). */
-export function upgradeState(s: GameState): GameState {
-  s.specials ??= [];
-  s.specialsGone ??= [];
-  s.minions ??= [];
-  s.heroine.leave ??= [];
-  s.traps ??= [];
-  s.captives ??= [];
-  return s;
-}
-
 // ── Scoring ─────────────────────────────────────────────────────────────────
-export function totalHealth(s: GameState) {
-  return s.heroine.health + (s.heroine.token !== null ? 1 : 0);
-}
-
 export function score(s: GameState) {
-  if (s.outcome !== 'slain') return Math.max(0, s.saved * 10 - s.slain * 5);
-  return Math.max(0, 100 + s.saved * 15 - s.slain * 5 + totalHealth(s) * 5 + s.terrorDeck.length * 5);
+  const people = s.saved * 15 - s.slain * 5;
+  if (s.outcome !== 'slain') return Math.max(0, people + (s.act - 1) * 20);
+  return Math.max(0, 100 + people + s.heroine.health * 5 + s.heroine.lives * 20 + Math.max(0, 18 - s.round) * 5);
 }
 
 export function rating(s: GameState): { stars: number; blurb: string } {
   const sc = score(s);
-  if (s.outcome === 'died') return { stars: 1, blurb: 'Straight to video.' };
-  if (sc >= 200) return { stars: 5, blurb: 'A midnight-movie legend.' };
-  if (sc >= 165) return { stars: 4, blurb: 'Cult classic.' };
-  if (sc >= 130) return { stars: 3, blurb: 'Solid double feature.' };
+  if (s.outcome === 'died') return { stars: 1, blurb: s.act === 3 ? 'So close. The sequel writes itself.' : 'Straight to video.' };
+  if (sc >= 260) return { stars: 5, blurb: 'A midnight-movie legend.' };
+  if (sc >= 220) return { stars: 4, blurb: 'Cult classic.' };
+  if (sc >= 180) return { stars: 3, blurb: 'Solid double feature.' };
   return { stars: 2, blurb: 'She got {him}. Barely.' };
 }
-

@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// LAST LIGHT — engine types (v1.0 rules).
+// LAST LIGHT — engine types (v2.0 rules).
 // Content (killers, locations, heroines, cards) is pure data; the engine
 // interprets Effect ops through one ordered effect queue. New "features"
 // (expansions) = new packs, no engine edits.
@@ -21,20 +21,21 @@ export type Effect =
   | { op: 'minionsAct' } // every minion takes its behavior now
   | { op: 'enemiesAct' } // minions, then the killer, take their behavior now
   // ── the heroine
-  | { op: 'move'; n: number } // n movement points; she chooses the route and may stop early
-  | { op: 'search'; draw: number; keep: number } // from this location's item pile
+  | { op: 'steps'; n: number } // n free steps this turn (walking otherwise costs 1 nerve a step)
+  | { op: 'search'; draw: number; keep: number } // look at `draw` items from this location's pile, keep `keep`
   | { op: 'horror'; n: number }
   | { op: 'heal'; n: number }
   | { op: 'wound'; n: number } // direct health loss: never an attack, so reactions can't stop it
-  | { op: 'nerve'; n: number }
-  | { op: 'hide' } // hidden until the end of the killer phase
+  | { op: 'nerve'; n: number } // outside her turn: added to next turn's nerve
+  | { op: 'hide' } // hidden until his turn is over, or until she attacks
+  | { op: 'snare'; n: number } // a tripwire where she stands: the first enemy to step in takes n and stops
+  | { op: 'evacuate' } // every survivor walks 1 toward the nearest open exit, around him
   | { op: 'barricade'; at: 'here' | 'around' | NodeId; strength: number } // around: every location next to her
-  | { op: 'teleportHeroine'; to: NodeId | 'exit' } // survivors with her (up to her escort limit) come too
+  | { op: 'teleportHeroine'; to: NodeId | 'exit' } // every survivor with her comes too
   | { op: 'drawItem'; n: number } // from the spare pile (items not dealt to search piles)
-  | { op: 'resolve'; n: number } // permanent +n dice on attack rolls
-  | { op: 'mod'; key: ModKey; n: number } // until the killer's next behavior is done
+  | { op: 'perk' } // pick 1 of 3 upgrades
+  | { op: 'mod'; key: ModKey; n: number } // until his next turn is done
   | { op: 'warm' }
-  | { op: 'endPhase' }
   // ── Season 2 location rules (each is a no-op where its rule isn't in play)
   | { op: 'fuel'; n: number } // The Campfire: feed the fire (fuel is capped at 3)
   | { op: 'gates' } // Security Shutters: swap which set is down
@@ -46,8 +47,10 @@ export type Effect =
   | { op: 'pose'; who: Who } // a mannequin marks where he strikes next
   | { op: 'strikePose' } // he appears at his mannequin and attacks (or hunts, if none is posed)
   // ── attacks & defense
-  | { op: 'damage'; n: number } // her attack: a weapon and lore add to it if it deals at least 1
-  | { op: 'killerDamage'; n: number } // flat damage to the killer (items); no modifiers
+  | { op: 'damage'; n: number } // her attack. A Hit adds her weapon, his secrets and upgrades; a card deals what it says
+  | { op: 'graze' } // a Hit that rolled nothing: 1 damage, flat
+  | { op: 'gangUp' } // her attack: 1, +1 for every survivor with her (4 at most)
+  | { op: 'killerDamage'; n: number } // flat damage to the killer (items, tripwires); no modifiers
   | { op: 'counter'; n: number } // reaction: flat damage to whoever is attacking her
   | { op: 'block'; n: number } // reaction: reduce the incoming attack by n (99 = cancel it)
   // ── the killer
@@ -72,7 +75,8 @@ export type Effect =
   | { op: '_terror' }
   | { op: '_phase'; to: 'panic' | 'upkeep' }
   | { op: '_behavior' }
-  | { op: '_finaleCheck' }
+  | { op: '_actCheck' }
+  | { op: '_offer' }
   | { op: '_rule'; when: 'upkeep' };
 
 export type Condition =
@@ -87,12 +91,11 @@ export type Condition =
 
 /** Temporary modifiers. Cleared once the killer's behavior has resolved each turn. */
 export type ModKey =
-  | 'rollDice' // every Horror Roll
-  | 'searchDice'
+  | 'rollDice' // every roll she makes
+  | 'searchDice' // Search shows her n more items
   | 'attackDice'
-  | 'hideDice'
+  | 'hideDice' // he is n worse at finding her while she hides
   | 'damage' // +n to her next attack that deals at least 1
-  | 'rerollNext' // her next roll rerolls every die that isn't a success
   | 'killerAttack'
   | 'killerMove';
 
@@ -214,13 +217,13 @@ export interface KillerPack {
   name: string;
   epithet: string;
   lore: string[];
-  health: number; // printed maximum, including the hidden final-health token
+  health: number; // his health: each act's bar is a share of it (rules.ts BARS)
   horror: number; // the heroine's starting Horror Level
   bloodlust: { levels: BloodlustLevel[]; revealAt: number; max: { text: string; effects: Effect[] } };
   behavior: Behavior; // initial behavior instruction
   power: { name: string; text: string; health: number; attack?: number; move?: number; effects?: Effect[]; upkeep?: Effect[] };
   finale: { name: string; text: string; effects: Effect[]; behavior: Behavior; attack?: number; move?: number; upkeep?: Effect[] };
-  revive: { name: string; text: string; effects: Effect[] }; // when his final-health token shows a number
+  revive: { name: string; text: string; effects: Effect[] }; // when she empties one of his bars before the Finale
   terror: EventDef[]; // killer Terror cards (shuffled with the location's)
   minions?: MinionDef;
   art: 'projectionist' | 'tidewife' | 'anesthetist' | 'snowblind' | 'caller' | 'trapper' | 'dresser' | 'manager' | 'mirrorball' | 'harvestman';
@@ -234,32 +237,82 @@ export interface KillerPack {
 export type Difficulty = 'story' | 'standard' | 'nightmare';
 export type TieBreak = 'adverse' | 'plausible' | 'comedic' | 'random';
 
-export interface HeroineTraits {
-  moveBonus?: number; // first move effect each turn gets +n
-  searchDice?: number;
-  barricadeDiscount?: number;
-  barricadeStrength?: number;
-  escortCap?: number; // survivors she can bring along (default 2)
-  ignoreFirstHorror?: boolean;
-  attackDice?: number;
-  hideDice?: number;
-  moveDice?: number;
-  reactDice?: number;
+/** What a heroine, an upgrade or a twist changes. Numbers add up, flags switch on. */
+export interface Traits {
+  // moving and hiding
+  freeSteps?: number; // free steps at the start of every turn
+  hitStep?: number; // each attack gives n free steps
+  hideDice?: number; // he is n worse at finding her while she hides
+  autoHide?: boolean; // ends her turn alone and away from him: she's hidden
   coldImmune?: boolean;
-  freeAnswer?: boolean;
-  durableWeapons?: boolean; // weapons don't spend uses
-  // Season 2
-  trapSense?: boolean; // traps never hurt or stop her: she springs them safely
-  rallyBonus?: number; // rally effects call n more
+  trapSense?: boolean; // traps never hurt her
   gateKeys?: boolean; // shutters never stop her or the survivors with her
-  handSlots?: number; // hand slots (default 2)
-  lightBonus?: number; // light attacks (Shove, Swing) deal +n
-  cornSight?: boolean; // the corn never hides the killer from her
+  cornSight?: boolean; // the corn never hides him
+  // fighting
+  attackDice?: number;
+  hitBonus?: number; // the basic Hit deals +n
+  damageBonus?: number; // everything she attacks with deals +n
+  finaleDamage?: number; // Hits deal +n in the Finale
+  calmDamage?: number; // Hits deal +n while horror is 2 or less
+  extraHits?: number; // n more Hits a turn (normally 1)
+  payback?: number; // when he hurts her, her next attack deals +n
+  savedDamage?: number; // Hits deal +n for every 4 people she has saved
+  attackGuard?: number; // on turns she attacked, blows do n less
+  packrat?: number; // Hits deal +n for every 4 items she carries
+  durableWeapons?: boolean; // weapons never run out
+  // staying alive
+  guard?: number; // every attack on her deals n less
+  crowdGuard?: number; // ...while survivors are with her
+  toughness?: number; // +n maximum health (healed on the spot)
+  // nerve and horror
+  nerveBonus?: number; // +n nerve every turn
+  fearNerve?: number; // +n nerve a turn while horror is 4 or more
+  safeNerve?: number; // +n nerve next turn when she ends her turn not next to him
+  ignoreFirstHorror?: boolean; // the first horror each turn doesn't count
+  freePush?: boolean; // pushing a roll costs no horror
+  // survivors
+  escortCap?: number; // +n survivors can follow her
+  rallyBonus?: number; // calls bring n more
+  callStart?: number; // at the start of her turn, n survivors next door run to her
+  rescueHeal?: number; // each rescue heals n
+  rescueNerve?: number; // each rescue gives n nerve
+  freeAnswer?: boolean;
+  // building
+  barricadeStrength?: number; // barricades hold n more
+  snareBonus?: number; // tripwires deal n more
+  rigged?: number; // each time he batters a barricade he takes n
+  searchSnare?: boolean; // searching leaves a tripwire behind
+  autoBarricade?: number; // ends her turn away from him: a barricade of n where she stands
+  // finding things
+  searchDice?: number; // Search shows n more items
+  keepBonus?: number; // Search keeps n more
+  doubleUse?: boolean; // one-use items work twice
+  offerBonus?: number; // n more cards to choose from every turn
+}
+export type HeroineTraits = Traits;
+
+export type PerkFamily = 'fighter' | 'runner' | 'protector' | 'builder' | 'nerve' | 'finder';
+
+/** A permanent upgrade for the night: pick 1 of 3 at rescues and act breaks. */
+export interface PerkDef {
+  id: string;
+  name: string;
+  family: PerkFamily;
+  text: string; // one line
+  traits: Traits;
+  onGain?: Effect[];
 }
 
-export interface RescueSlot {
-  text: string;
-  effects: Effect[];
+/** Tonight's twist: one changed rule, drawn at the start of every night. */
+export interface TwistDef {
+  id: string;
+  name: string;
+  text: string; // one line
+  traits?: Traits; // changes for her
+  ongoing?: Partial<Record<ModKey, number>>; // like an Event in play all night
+  setup?: Effect[]; // once, at the start
+  special?: 'oneWayOut' | 'company' | 'earlyShow' | 'deepDark' | 'snares' | 'boards' | 'oldWound' | 'fullHouse' | 'slowBurn' | 'pockets';
+  unlock?: string; // goal id that puts it in the draw (none: from the start)
 }
 
 export interface HeroineDef {
@@ -267,11 +320,13 @@ export interface HeroineDef {
   name: string;
   title: string;
   bio: string;
-  health: number; // including the hidden final-health token
+  health: number;
   difficulty: 'Easy' | 'Normal' | 'Hard';
   passive: { name: string; text: string };
-  traits: HeroineTraits;
-  rescue: { slots: RescueSlot[]; repeat: RescueSlot };
+  traits: Traits;
+  start: string[]; // the cards she starts the night with
+  loves: PerkFamily; // the upgrade family she's offered a little more often
+  rescue: { text: string; effects: Effect[] }; // what every ordinary rescue gives her
   ability: { name: string; text: string; effects: Effect[]; when?: 'killerHere' };
   look: PortraitLook;
 }
@@ -300,11 +355,10 @@ export interface ItemDef {
   name: string;
   kind: 'weapon' | 'tool' | 'consumable' | 'lore';
   text: string;
-  hands: 0 | 1 | 2; // 0 = works from the backpack
   uses?: number; // undefined = permanent
-  damage?: number; // weapons: + damage when an attack deals at least 1
+  damage?: number; // weapons: her Hit deals +n (the best one she carries is used)
   range?: number[]; // weapons: distances it reaches (default [0])
-  searchDice?: number; // tools: + dice on search cards
+  searchDice?: number; // tools: Search shows n more items
   use?: { when: 'anytime' | 'killerHere' | 'killerNear' | 'atNode'; node?: NodeId; effects: Effect[]; label: string };
   onGain?: Effect[];
   lore?: string;
@@ -313,28 +367,29 @@ export interface ItemDef {
 
 export type CardTag = 'move' | 'search' | 'attack' | 'hide' | 'heal' | 'calm' | 'barricade' | 'nerve' | 'lure' | 'rally' | 'focus' | 'reaction';
 
+/** A trick card: picked 1 of 3 after his turn, used once. */
 export interface ActionCardDef {
   id: string;
   name: string;
   cost: number;
   kind: 'action' | 'reaction';
   tags: CardTag[];
-  roll: boolean; // false: resolve `always` with no Horror Roll
+  roll: boolean; // false: resolve `always`, no dice
   dice?: number; // bonus dice
-  light?: boolean; // attack that weapons, lore and focus don't add to
-  req?: 'killerHere' | 'killerAway' | 'searchSpace' | 'reach' | 'survivorsNear';
-  great?: Effect[]; // two or more successes
-  good?: Effect[]; // exactly one success
+  req?: 'killerHere' | 'killerAway' | 'killerNear' | 'searchSpace' | 'reach' | 'survivorsNear' | 'survivorsHere';
+  great?: Effect[]; // two or more hits
+  good?: Effect[]; // exactly one hit
   fail?: Effect[];
   always?: Effect[];
+  text: string; // one short line: what it does
   flavor: string;
-  copies: number; // tableau pile size
-  starter?: boolean; // one copy starts in her hand
+  copies: number; // in the deck the picks are dealt from
 }
 
 // ── Runtime state ────────────────────────────────────────────────────────────
 
-export type Phase = 'action' | 'planning' | 'hunter' | 'panic' | 'upkeep' | 'over';
+export type Phase = 'action' | 'hunter' | 'panic' | 'upkeep' | 'over';
+export type Act = 1 | 2 | 3;
 export type Outcome = 'slain' | 'died';
 
 export interface HeldItem {
@@ -352,7 +407,7 @@ export interface DiceRoll {
   id: number;
   label: string;
   dice: number[];
-  converted: number[]; // indices of partials bought up to successes
+  converted: number[]; // indices of almosts (3–4) pushed into hits
   successes: number;
   partials: number;
   band: 'great' | 'good' | 'fail';
@@ -361,11 +416,10 @@ export interface DiceRoll {
 }
 
 export type Pending =
-  | { kind: 'move'; left: number }
-  | { kind: 'roll'; card: string; reaction: boolean }
+  | { kind: 'roll'; card: string; reaction: boolean } // an almost she could push
   | { kind: 'search'; node: NodeId; drawn: string[]; keep: number }
   | { kind: 'reaction' }
-  | { kind: 'aim'; base: number; range: number; killer: boolean };
+  | { kind: 'offer'; of: 'card' | 'perk'; ids: string[]; why: 'turn' | 'rescue' | 'act' | 'start' }; // pick 1
 
 export type Fx =
   | { t: 'killerAppears' }
@@ -377,7 +431,10 @@ export type Fx =
   | { t: 'card' }
   | { t: 'hit'; n: number }
   | { t: 'damage'; parts: [string, number][]; light: boolean } // how her hit on him added up
-  | { t: 'finale' }
+  | { t: 'act'; act: Act } // the next act begins (3 = the Finale)
+  | { t: 'knockdown' } // she emptied one of his bars
+  | { t: 'snare'; at: NodeId } // a tripwire went off
+  | { t: 'guard'; n: number } // leftover nerve took n off the blow
   | { t: 'item' }
   | { t: 'move' }
   | { t: 'hide' }
@@ -405,48 +462,57 @@ export interface LogEntry {
 
 export interface Pile {
   cards: string[]; // index 0 = top
-  up: boolean; // top card face up
 }
 
 export interface GameState {
-  version: 2;
+  version: 3;
   seed: number;
   rng: number;
   uid: number;
   packs: { location: string; killer: string; heroine: string };
   difficulty: Difficulty;
   tiebreak: TieBreak;
+  twist?: string;
+  daily?: string; // the date of the Daily Night this is
   round: number; // the current turn
+  act: Act;
+  actTurn: number; // turns finished in this act
   phase: Phase;
   outcome?: Outcome;
 
   heroine: {
     loc: NodeId;
-    health: number; // ordinary health (the final-health token is separate)
-    maxHealth: number; // ordinary maximum
-    token: number | null; // hidden final-health token; null once revealed
+    health: number;
+    maxHealth: number;
+    lives: number; // last breaths left: she gets back up that many times
     horror: number;
     nerve: number;
-    hand: Card[];
-    items: HeldItem[]; // hand slots
-    pack: HeldItem[]; // backpack
+    nerveNext: number; // nerve gained outside her turn, paid out when her turn starts
+    freeSteps: number; // steps left this turn that cost nothing
+    hits: number; // Hits left this turn
+    searched: boolean; // she has searched this turn
+    hand: Card[]; // trick cards, used once each
+    items: HeldItem[]; // everything she carries
+    perks: string[]; // upgrades for the night
     hidden: boolean;
-    rescued: number; // rescue slots filled (and beyond)
-    resolve: number;
+    rescued: number; // rescues so far (upgrades and her ability come at set counts)
     abilityUsed: boolean;
-    movesThisTurn: number;
     horrorTakenThisTurn: number;
     overflowRound?: number; // the turn her horror last spilled over into his bloodlust (once a turn)
-    broke: boolean; // nerve went below zero this Action phase
-    bring: number; // how many survivors (in total) she tries to bring
-    leave: string[]; // named survivors she has asked to stay put // how many survivors she tries to bring when she moves
-    stepsThisTurn?: number; // steps walked this turn (the Harvestman moves that far)
+    payback: number; // extra damage on her next attack
+    attacked: boolean; // she attacked this turn
+    hurtTonight: number; // health lost all night (goals)
+    breathsUsed: number;
+    stepsThisTurn: number; // steps walked this turn (the Harvestman moves that far)
   };
   killer: {
     loc: NodeId;
     health: number;
     maxHealth: number;
-    token: number | null;
+    down: boolean; // knocked down: gone for one quiet turn, then back up with a fresh bar
+    downTurn?: number; // the turn it happened
+    knocks: number; // times she has knocked him down (he's tougher and angrier every time)
+    knockedThisAct: boolean; // the first one each act earns an upgrade
     bloodlust: number;
     stunned: number;
     finale: boolean;
@@ -468,9 +534,11 @@ export interface GameState {
   victimPool: number;
   mods: Partial<Record<ModKey, number>>;
 
-  tableau: Record<string, number>; // copies available per action-card pile
-  discard: string[]; // cards played or discarded since the last Planning phase
-  terrorDeck: string[];
+  cardDeck: string[]; // trick cards still to be offered (top first)
+  perkDeck: string[];
+  owed: number; // upgrades she still gets to pick
+  terrorDeck: string[]; // this act's Terror cards
+  terrorNext: string[]; // Act II's
   terrorDiscard: string[];
   eventDeck: string[];
   events: string[]; // ongoing Events in play
@@ -480,8 +548,9 @@ export interface GameState {
   queue: Effect[];
   pending?: Pending;
   attack?: { damage: number; by?: number };
-  rolling?: { uid: number; dice: number[]; converted: number[]; card: string; reaction: boolean; range: number };
-  rearrange: boolean; // she may rearrange items (just gained one, or Upkeep)
+  rolling?: { dice: number[]; converted: number[]; card: string; reaction: boolean; range: number; at: 'killer' | 'minion' };
+  snares: { at: NodeId; n: number }[]; // her tripwires: where, and how much they hurt
+  lockedExit?: NodeId; // One Way Out: shut until Act II
   env: {
     tideHigh: boolean;
     dark: boolean;
@@ -500,43 +569,38 @@ export interface GameState {
   captives?: { id?: string; timer: number; taken: number }[]; // held in the killer's lair (id = a named survivor; timer = her Action phases left)
 
   down?: { heroine?: boolean; killer?: boolean }; // deaths in the current resolution
+  attacks: number; // attacks that landed tonight (goals)
   lastRoll?: DiceRoll;
   lastTerror?: string;
   foundLore: string[];
   log: LogEntry[];
   fx: Fx[];
-  /** The staged first-night tutorial game (lessons use its scripted moments). */
+  /** The guided first night. */
   staged?: boolean;
 }
 
 export type Action =
+  | { type: 'step'; to: NodeId } // walk next door (1 nerve, or a free step)
+  | { type: 'hit'; at?: 'killer' | 'minion' } // the basic attack (1 nerve)
+  | { type: 'search' } // look through this location's pile (1 nerve)
   | { type: 'playCard'; uid: number }
-  | { type: 'discardForNerve'; uid: number }
-  | { type: 'step'; to: NodeId }
-  | { type: 'stopMove' }
-  | { type: 'setBring'; n: number }
-  | { type: 'convert'; die: number; discard: [number, number] }
+  | { type: 'push'; die: number } // an almost counts as a hit, for 1 horror
   | { type: 'resolveRoll' }
   | { type: 'keep'; picks: number[] }
   | { type: 'react'; uid: number }
   | { type: 'takeHit' }
-  | { type: 'aim'; at: 'killer' | 'minions'; split?: Record<number, number> }
-  | { type: 'toggleFollow'; id: string }
   | { type: 'useItem'; uid: number }
   | { type: 'useAbility' }
-  | { type: 'ready'; uid: number; swapOut?: number[] }
-  | { type: 'stow'; uid: number }
-  | { type: 'dropItem'; uid: number }
   | { type: 'answer' }
   | { type: 'ruleAct' } // the location's own action (stoke, override, skip the song, look out)
-  | { type: 'endAction' }
-  | { type: 'buy'; id: string }
-  | { type: 'endPlanning' }
-  | { type: 'endUpkeep' };
+  | { type: 'pick'; i: number } // 1 of the cards or upgrades on offer
+  | { type: 'endTurn' };
 
 export interface Content {
   location: LocationPack;
   killer: KillerPack;
   heroine: HeroineDef;
   actions: ActionCardDef[];
+  perks: PerkDef[];
+  twists: TwistDef[];
 }
